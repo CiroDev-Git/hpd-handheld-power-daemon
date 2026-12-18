@@ -13,6 +13,14 @@ not part of the published repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- AC/DC power limits: the executor now re-reads the hardware power limits on
+  every AC plug/unplug edge, not only on boot/resume. asus-armoury keeps
+  separate AC and DC tables (RC73XA SPPT minimum 14 W on AC vs 13 W on DC),
+  so a low-SPL write after plugging in could derive an SPPT below the AC
+  minimum and be rejected by the kernel.
+
 ### Security
 
 - Dependencies refreshed (`cargo update`): `serde_json` moves past

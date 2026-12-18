@@ -120,36 +120,24 @@ impl<B: HwBackend> Executor<B> {
                         }
                     }
                 }
+            }
 
-                // Same reasoning applied to the hardware's power limits.
-                // They are read once at startup and cached here for the
-                // process lifetime, which silently goes stale if the
-                // firmware's advertised range changes underneath us — a
-                // BIOS update, a kernel/driver update that corrects the
-                // exposed rails, or a platform that reports a different
-                // ceiling across a suspend. A stale ceiling is not
-                // cosmetic: it feeds the reducer's invariant checks and
-                // `derive_boosted_envelope`, so it decides what `max`
-                // resolves to and which user writes get clamped.
-                //
-                // Boot sends `SystemResumed` too, so this also keeps a
-                // long-lived daemon honest without needing a restart.
-                // Best-effort: on a read failure keep the cached limits
-                // rather than falling back to something invented.
-                match self.backend.power().get_limits() {
-                    Ok(limits) if limits != self.device_limits => {
-                        info!(
-                            old_spl_max = self.device_limits.spl_max.0,
-                            new_spl_max = limits.spl_max.0,
-                            "Boot/resume: hardware power limits changed, adopting the new range"
-                        );
-                        self.device_limits = limits;
-                    }
-                    Ok(_) => {}
-                    Err(e) => {
-                        warn!(error = %e, "Boot/resume: could not re-read power limits; using cached")
-                    }
-                }
+            // Hardware power limits can change under us: across a suspend
+            // (BIOS/driver update, firmware that re-advertises its range)
+            // and, on asus-armoury, on every AC/DC switch — the kernel
+            // keeps *separate* AC and DC tables whose SPPT/FPPT minimums
+            // differ (RC73XA: SPPT min 14 W on AC vs 13 W on DC). A stale
+            // minimum is not cosmetic: it feeds the reducer's invariant
+            // checks and `derive_boosted_envelope`, so it decides what
+            // `max` resolves to and which user writes get clamped (a value
+            // below the live table's minimum is rejected by the kernel).
+            // Boot sends `SystemResumed` too, so this also keeps a
+            // long-lived daemon honest without needing a restart.
+            if matches!(
+                transition,
+                Transition::SystemResumed | Transition::AcPowerChanged(_)
+            ) {
+                self.refresh_device_limits();
             }
 
             match reduce(
@@ -193,6 +181,28 @@ impl<B: HwBackend> Executor<B> {
         }
 
         info!("Executor stopped.");
+    }
+
+    /// Re-read the hardware power limits and adopt them when they differ.
+    /// Best-effort: on a read failure keep the cached limits rather than
+    /// falling back to something invented.
+    fn refresh_device_limits(&mut self) {
+        match self.backend.power().get_limits() {
+            Ok(limits) if limits != self.device_limits => {
+                info!(
+                    old_spl_max = self.device_limits.spl_max.0,
+                    new_spl_max = limits.spl_max.0,
+                    old_sppt_min = self.device_limits.sppt_min.0,
+                    new_sppt_min = limits.sppt_min.0,
+                    "Hardware power limits changed, adopting the new range"
+                );
+                self.device_limits = limits;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                warn!(error = %e, "Could not re-read power limits; using cached")
+            }
+        }
     }
 
     /// Dispatch a single effect to the backend. Every `Apply*` arm
@@ -425,6 +435,7 @@ mod tests {
     use hpd_capabilities::profile::ProfileName;
     use hpd_capabilities::testing::MockBackend;
     use hpd_capabilities::units::PowerMilliwatts;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     fn limits() -> PowerEnvelopeLimits {
@@ -566,6 +577,77 @@ mod tests {
             PowerMilliwatts(25_000),
             "after resume, `max` must resolve to the hardware's re-read ceiling, not the stale one"
         );
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Regression: asus-armoury keeps separate AC and DC limit tables
+    /// (RC73XA SPPT min: 14 W AC vs 13 W DC). The executor booted on DC
+    /// and re-read limits only on `SystemResumed`, so after plugging in
+    /// with the AC lock off (AC edge is a reducer no-op) a low-SPL write
+    /// derived an SPPT from the stale DC minimum and the kernel rejected
+    /// it. `AcPowerChanged` must re-read the limits too.
+    #[tokio::test]
+    async fn ac_edge_adopts_ac_table_limits_before_next_write() {
+        let mut dc = limits();
+        dc.sppt_min = PowerMilliwatts(13_000);
+        let mut ac = limits();
+        ac.sppt_min = PowerMilliwatts(14_000);
+
+        let mut backend = MockBackend::new(sample_state().power_target.clone(), dc.clone());
+        backend.ac_limits = Some(ac.clone());
+        let handle_backend = backend.clone();
+
+        let path = std::env::temp_dir().join(format!(
+            "hpd_executor_ac_limits_test_{}.toml",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let persister = crate::persistence::StatePersister::new(&path);
+
+        let mut state = sample_state();
+        state.ac_max_performance = false; // AC edge is a no-op, user stays in control
+        let (tx, rx) = mpsc::channel(8);
+        let (executor, _state_rx) = Executor::new(
+            backend,
+            state,
+            dc, // booted on battery with the DC table
+            RuntimeConfig::DEFAULT,
+            rx,
+            tx.clone(),
+            persister,
+        );
+
+        let handle = tokio::spawn(executor.run());
+        // The charger is plugged in: hardware now reports the AC table.
+        handle_backend.ac_connected.store(true, Ordering::SeqCst);
+        tx.send(Transition::AcPowerChanged(true)).await.unwrap();
+        // Eco-class SPL: derived SPPT lands below the AC minimum unless
+        // the AC table was adopted.
+        tx.send(Transition::SetSpl(10)).await.unwrap();
+        tx.send(Transition::Shutdown).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("executor must drain and exit")
+            .expect("executor task must not panic");
+
+        let writes: Vec<_> = handle_backend
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                hpd_capabilities::testing::RecordedCall::SetTarget(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+        assert!(!writes.is_empty(), "the SetSpl must have reached hardware");
+        for w in &writes {
+            assert!(
+                w.sppt.0 >= ac.sppt_min.0,
+                "wrote SPPT {} mW below the AC minimum {} mW",
+                w.sppt.0,
+                ac.sppt_min.0
+            );
+        }
 
         let _ = std::fs::remove_file(&path);
     }
