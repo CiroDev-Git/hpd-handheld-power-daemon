@@ -79,6 +79,33 @@ comment for the code-side summary.
   remain the passive tripwire — they are how the campaign caught the
   trigger in the act, and they stay valuable for any *future* gap.
 
+## Qué es realmente `current_value` (asus-armoury)
+
+Aclaración para quien lea los atributos a mano (`ppt_pl{1,2,3}_*/current_value`)
+y los compare con lo que mide el SoC:
+
+- `current_value` **no es lo que el EC está aplicando**. Es el último valor
+  que el driver `asus-armoury` **escribió (y cacheó) en la tabla de límites
+  del estado de energía actual** (AC o DC). Leerlo devuelve ese valor
+  cacheado; no hay una lectura de vuelta del EC. Por eso, tras un cambio de
+  `platform_profile`, sysfs puede seguir mostrando los valores viejos mientras
+  el chip ya corre con los del perfil nuevo (ver el gap de arriba).
+- El driver mantiene **tablas separadas para AC y DC**, cada una con sus
+  propios `min_value`/`max_value`/`current_value`. Ejemplo medido en la
+  RC73XA: mínimo de SPPT = 14 W en AC y 13 W en DC. Al enchufar/desenchufar,
+  los atributos pasan a reflejar la otra tabla, así que los límites
+  cacheados por el daemon pueden quedar obsoletos: hpd vuelve a leer los
+  límites en cada flanco AC/DC (además de boot/resume) y los publica por
+  D-Bus (`get_hardware_limits`).
+- **Instalación nueva enchufada a AC**: la tabla AC todavía no fue escrita por
+  nadie, así que `current_value` lee los valores de fábrica **35 / 45 / 55 W**
+  (SPL / SPPT / FPPT). No es una configuración del usuario ni de hpd; no
+  debe interpretarse como "hpd dejó el TDP en 35 W".
+- Consecuencia práctica para el checklist de abajo (punto 1): un
+  `current_value` que coincide con `CurrentSpl` prueba que la **escritura
+  aterrizó en la tabla activa**, no que el EC la esté respetando; para eso
+  está el watchdog (`soc_power_mw` vs `boost_ceiling_mw`).
+
 ## Investigation checklist (before adding a device here)
 
 Rule out every one of these first — most "TDP doesn't apply" reports are
