@@ -13,7 +13,19 @@ not part of the published repository.
 
 ## [Unreleased]
 
-(Nothing yet.)
+### Security
+
+- Dependencies refreshed (`cargo update`): `serde_json` moves past
+  RUSTSEC-2026-0649/0650/0659.
+- `tokio-udev` 0.7 → 0.10 drops the vulnerable `mio` 0.7.14
+  (RUSTSEC-2024-0019) and the duplicated `mio` versions. No code changes
+  were needed.
+
+### Known
+
+- `cargo audit` still reports three *unmaintained* warnings
+  (`zvariant`, `zbus_names`, `zvariant_derive`; RUSTSEC-2026-0370/0371/0372).
+  They are resolved by the upcoming `zbus` 5 migration.
 
 ---
 

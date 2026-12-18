@@ -54,7 +54,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # is only pulled in by hpd-netlink under cfg(target_os = "linux").
 tokio        = { version = "1.36", features = ["full"] }
 zbus         = "4.1"
-tokio-udev   = "0.7"
+tokio-udev   = "0.10"
 futures-util = "0.3"
 
 # Parsing & serialization.
