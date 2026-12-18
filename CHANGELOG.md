@@ -15,6 +15,11 @@ not part of the published repository.
 
 ### Fixed
 
+- Security: the PPD compat shim's `ActiveProfile` setter (no polkit, by
+  design) accepted any string, which `ProfileName::from_str` turned into
+  `Custom(..)` and the root daemon wrote to `platform_profile`. It now only
+  accepts `power-saver`, `balanced` and `performance` and rejects anything
+  else with `InvalidArgs`.
 - AC/DC power limits: the executor now re-reads the hardware power limits on
   every AC plug/unplug edge, not only on boot/resume. asus-armoury keeps
   separate AC and DC tables (RC73XA SPPT minimum 14 W on AC vs 13 W on DC),
