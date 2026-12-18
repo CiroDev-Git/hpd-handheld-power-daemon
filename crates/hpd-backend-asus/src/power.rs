@@ -30,10 +30,10 @@ const ATTR_FPPT: &str = "ppt_pl3_fppt";
 const SETTLE_RETRY_DELAY: Duration = Duration::from_millis(75);
 
 // Fallback boost-rail maxima for ASUS handhelds when `max_value` is not
-// exposed by the driver. Documented values for the ROG Ally / Ally X /
-// Xbox Ally X family.
-const ASUS_DEFAULT_SPPT_MAX_MW: u32 = 43_000;
-const ASUS_DEFAULT_FPPT_MAX_MW: u32 = 53_000;
+// exposed by the driver: SPPT 45 W / FPPT 55 W, the ROG Ally X / Xbox Ally X
+// (RC73XA) ceilings — kept equal to what the simulator advertises.
+const ASUS_DEFAULT_SPPT_MAX_MW: u32 = 45_000;
+const ASUS_DEFAULT_FPPT_MAX_MW: u32 = 55_000;
 
 // Fallback boost-rail *minima* for ASUS handhelds when `min_value` is not
 // exposed by the driver. Verified live on the ROG Xbox Ally X (RC73XA):
@@ -242,6 +242,29 @@ mod tests {
         }
     }
 
+    /// The documented fallbacks for boards that expose no `max_value` for
+    /// the boost rails must match the ROG Ally X / RC73XA hardware
+    /// (SPPT 45 W, FPPT 55 W), not the old 43/53.
+    #[test]
+    fn missing_boost_rail_max_values_fall_back_to_the_documented_45_55() {
+        let mock = MockSysfs::new();
+        mock.create_file(
+            "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value",
+            "15",
+        );
+        mock.create_file(
+            "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/min_value",
+            "7",
+        );
+        mock.create_file(
+            "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/max_value",
+            "35",
+        );
+        let limits = AsusPowerBackend::new(mock).get_limits().unwrap();
+        assert_eq!(limits.sppt_max, PowerMilliwatts(45_000));
+        assert_eq!(limits.fppt_max, PowerMilliwatts(55_000));
+    }
+
     #[test]
     fn test_asus_power_translation_mw_to_watts() {
         // 1. Arrange: Prepare system with fake files
@@ -275,7 +298,7 @@ mod tests {
         );
         mock.create_file(
             "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl3_fppt/max_value",
-            "55",
+            "60",
         );
 
         let backend = AsusPowerBackend::new(mock.clone());
@@ -293,9 +316,9 @@ mod tests {
         assert_eq!(limits.sppt_max, PowerMilliwatts(43000));
         // Regression for the ppt_fppt vs ppt_pl3_fppt bug (Audit §3.2 / Lote 4).
         // If get_limits reads the wrong attribute it falls back silently to
-        // ASUS_DEFAULT_FPPT_MAX_MW (53000), so this `55_000` assertion is
+        // a fallback, so this distinctive `60_000` assertion is
         // what proves the canonical attribute is being read.
-        assert_eq!(limits.fppt_max, PowerMilliwatts(55000));
+        assert_eq!(limits.fppt_max, PowerMilliwatts(60000));
         // No `min_value` seeded for SPPT/FPPT above — falls back to the
         // documented ASUS defaults (13W/19W), not to 0 or to spl_min.
         assert_eq!(limits.sppt_min, PowerMilliwatts(13000));

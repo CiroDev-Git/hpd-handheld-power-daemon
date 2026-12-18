@@ -15,6 +15,9 @@ not part of the published repository.
 
 ### Fixed
 
+- ASUS boost-rail fallbacks (used when the driver exposes no `max_value`)
+  are now SPPT 45 W / FPPT 55 W, matching the ROG Ally X / RC73XA ceilings
+  and the simulator, instead of 43 W / 53 W.
 - The executor no longer blocks a tokio worker on hardware I/O: backend
   effects (sysfs writes, the 75 ms SPPT/FPPT settle-retry sleep, read-backs
   for rollback) and the boot/resume/AC limit and AC-state re-reads now run on

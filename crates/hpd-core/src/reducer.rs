@@ -713,7 +713,7 @@ fn is_locked_write(transition: &Transition) -> bool {
 /// middle of the SPL range, and at the very top of the range they can
 /// leave real headroom on the table — e.g. on the ROG Xbox Ally X,
 /// `Preset::Max` (35W SPL) only reached 40.25W SPPT / 43.75W FPPT via
-/// the 1.15/1.25 factors, short of the device's real 43W / 53W firmware
+/// the 1.15/1.25 factors, short of the device's real 45W / 55W firmware
 /// ceiling. A user who explicitly asked for the maximum preset (or hit
 /// the AC-lock's forced-max envelope) should get the actual maximum,
 /// boost rails included — below `spl_max` the multiplier is still the

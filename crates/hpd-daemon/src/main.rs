@@ -185,7 +185,7 @@ async fn run_real_main() -> Result<(), Box<dyn std::error::Error>> {
             );
             mock.create_file(
                 "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/max_value",
-                "43",
+                "45",
             );
             mock.create_file(
                 "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value",
