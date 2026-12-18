@@ -21,11 +21,21 @@ not part of the published repository.
   (RUSTSEC-2024-0019) and the duplicated `mio` versions. No code changes
   were needed.
 
+### Changed
+
+- `zbus` 4 → 5 (resolved to 5.13.x, the newest 5.x that builds on the 1.85
+  MSRV), with `default-features = false, features = ["tokio"]`: D-Bus now
+  runs on the tokio reactor only and the `async-io` reactor stack is gone.
+  Renames: `ConnectionBuilder` → `connection::Builder`, `SignalContext` →
+  `SignalEmitter`. No change to the D-Bus interface, CLI or on-disk state.
+
 ### Known
 
 - `cargo audit` still reports three *unmaintained* warnings
   (`zvariant`, `zbus_names`, `zvariant_derive`; RUSTSEC-2026-0370/0371/0372).
-  They are resolved by the upcoming `zbus` 5 migration.
+  They have no patched version in the 5.x line: the crates were merged into
+  `zbus` 6, which requires Rust 1.89 (above the 1.85 MSRV). Clearing them
+  needs an MSRV bump together with the `zbus` 6 migration.
 
 ---
 

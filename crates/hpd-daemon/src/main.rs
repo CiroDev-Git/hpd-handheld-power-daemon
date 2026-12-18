@@ -557,10 +557,10 @@ where
 
     let conn_builder = if use_session_bus {
         info!("Using Session Bus (Simulator Mode)");
-        zbus::ConnectionBuilder::session()?
+        zbus::connection::Builder::session()?
     } else {
         info!("Using System Bus (Production Mode)");
-        zbus::ConnectionBuilder::system()?
+        zbus::connection::Builder::system()?
     };
 
     let conn = conn_builder
@@ -742,7 +742,7 @@ where
 #[cfg(feature = "vendor-asus")]
 async fn spawn_properties_changed_emitter(
     mut state_rx: tokio::sync::watch::Receiver<ProfileState>,
-    iface_ref: zbus::InterfaceRef<hpd_dbus::service::PowerDaemonInterface>,
+    iface_ref: zbus::object_server::InterfaceRef<hpd_dbus::service::PowerDaemonInterface>,
 ) {
     // Snapshot the initial state without holding the borrow across the await.
     let mut last = state_rx.borrow().clone();
@@ -757,7 +757,7 @@ async fn spawn_properties_changed_emitter(
         // fires only for newer mutations.
         let new = state_rx.borrow_and_update().clone();
 
-        let ctx = iface_ref.signal_context();
+        let ctx = iface_ref.signal_emitter();
         let iface = iface_ref.get().await;
 
         if new.power_target.spl != last.power_target.spl {

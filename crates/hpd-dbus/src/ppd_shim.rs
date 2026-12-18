@@ -326,7 +326,7 @@ impl PowerProfilesShim {
     /// documented contract exactly.
     #[zbus(signal)]
     pub async fn profile_released(
-        signal_context: &zbus::object_server::SignalContext<'_>,
+        signal_emitter: &zbus::object_server::SignalEmitter<'_>,
         cookie: u32,
     ) -> zbus::Result<()>;
 
@@ -456,7 +456,7 @@ pub async fn run_external_override_reconciler(
             new_profile = %current,
             "ppd shim: ActiveProfile changed externally, releasing all holds"
         );
-        let ctx = iface_ref.signal_context();
+        let ctx = iface_ref.signal_emitter();
         for cookie in released {
             if let Err(e) = PowerProfilesShim::profile_released(ctx, cookie).await {
                 warn!(error = %e, cookie, "ppd shim: failed to emit ProfileReleased");

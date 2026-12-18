@@ -49,11 +49,11 @@ thiserror = "1.0"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# Async runtime + D-Bus + udev. zbus stays at 4.x; tokio is pinned to a
+# Async runtime + D-Bus + udev. zbus runs on the tokio reactor only (no async-io); tokio is pinned to a
 # specific minor because the executor's MSRV depends on it. tokio-udev
 # is only pulled in by hpd-netlink under cfg(target_os = "linux").
 tokio        = { version = "1.36", features = ["full"] }
-zbus         = "4.1"
+zbus         = { version = "5", default-features = false, features = ["tokio"] }
 tokio-udev   = "0.10"
 futures-util = "0.3"
 
