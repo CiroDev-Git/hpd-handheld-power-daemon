@@ -208,7 +208,16 @@ pub fn reduce(
             // No PersistState here either: the executor reads the
             // authoritative value back from hardware, so a reboot
             // would re-read the same value and converge anyway.
-            new_state.active_profile = real_profile;
+            //
+            // The kernel's `custom` marker ("handlers disagree") is a
+            // read-only value that can never be written back; adopting it
+            // would make the next boot/resume re-assert write `custom` and
+            // fail. Keep the last real profile instead.
+            let is_kernel_custom =
+                matches!(&real_profile, ProfileName::Custom(c) if c.eq_ignore_ascii_case("custom"));
+            if !is_kernel_custom {
+                new_state.active_profile = real_profile;
+            }
         }
 
         Transition::SyncChargeThreshold(real_threshold) => {
@@ -1821,6 +1830,25 @@ mod tests {
             "rollback must not produce effects, got {:?}",
             out.effects
         );
+    }
+
+    /// The kernel reports `custom` when platform-profile handlers disagree.
+    /// It is not a writable value, so a rollback that reads it back must
+    /// not poison `active_profile` (the next boot/resume re-assert would
+    /// try to write `custom` to the kernel and fail).
+    #[test]
+    fn test_sync_platform_profile_ignores_the_kernel_custom_marker() {
+        let mut state = setup_state();
+        state.active_profile = ProfileName::Performance;
+        let out = reduce(
+            &state,
+            Transition::SyncPlatformProfile(ProfileName::Custom("custom".to_string())),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert_eq!(out.new_state.active_profile, ProfileName::Performance);
+        assert!(out.effects.is_empty());
     }
 
     #[test]

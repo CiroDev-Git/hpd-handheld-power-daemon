@@ -32,7 +32,8 @@ mod hwmon;
 pub mod power;
 /// `power_supply` class node lookup by `type` (AC / battery).
 mod power_supply;
-/// ACPI platform-profile reader/writer (`/sys/firmware/acpi/platform_profile`).
+/// ACPI platform-profile reader/writer (`/sys/class/platform-profile/*` for the
+/// `asus-wmi` handler, else the legacy `/sys/firmware/acpi/platform_profile`).
 pub mod profile;
 /// Extended telemetry reader (battery, CPU/GPU clocks, GPU load, VRAM).
 pub mod telemetry;

@@ -15,6 +15,14 @@ not part of the published repository.
 
 ### Fixed
 
+- `platform_profile`: the ASUS backend now prefers the per-handler
+  `/sys/class/platform-profile/*/` node whose `name` is `asus-wmi` (kernels
+  >= 6.14, where the legacy `/sys/firmware/acpi/platform_profile` aggregate
+  reads `custom` as soon as another handler such as `amd-pmf` disagrees),
+  falling back to the legacy files unchanged. `custom` is never written back
+  to the kernel, and a rollback that reads `custom` no longer replaces the
+  last real profile in `ProfileState` (which made boot/resume re-assert a
+  value the kernel rejects).
 - `cpu_busy_pct` telemetry: the `/proc/stat` baseline was consumed by
   whichever D-Bus client polled first, so concurrent clients (plugin +
   `hpdctl`) got `None` or noisy short windows. The backend now owns the
