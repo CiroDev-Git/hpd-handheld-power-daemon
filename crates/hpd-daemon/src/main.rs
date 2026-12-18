@@ -502,12 +502,14 @@ where
     let (executor, state_rx) = Executor::new(
         backend.clone(),
         initial_state,
-        limits.clone(),
+        limits,
         daemon_config.to_runtime(),
         rx,
         internal_tx,
         persister,
     );
+
+    let limits_rx = executor.limits_receiver();
 
     // 8. Run async engine
     info!("Spawning main executor loop...");
@@ -542,7 +544,7 @@ where
     let dbus_interface = hpd_dbus::service::PowerDaemonInterface::new(
         tx.clone(),
         state_rx,
-        limits,
+        limits_rx,
         backend,
         std::sync::Arc::clone(&ppd_shim_active),
     );

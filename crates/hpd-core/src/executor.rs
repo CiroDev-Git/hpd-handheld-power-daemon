@@ -24,6 +24,9 @@ pub const TRANSITION_CHANNEL_CAPACITY: usize = 32;
 pub struct Executor<B: HwBackend> {
     backend: B,
     device_limits: PowerEnvelopeLimits,
+    /// Publishes `device_limits` whenever a re-read changes them, so D-Bus
+    /// readers (`get_hardware_limits`) never serve a boot-time snapshot.
+    limits_tx: watch::Sender<PowerEnvelopeLimits>,
     /// Runtime-tunable knobs (cooling thresholds + SPPT/FPPT factors).
     /// Owned mutably by the executor and swapped on
     /// `Transition::ConfigReload` — passed to `reduce()` by reference on
@@ -54,10 +57,12 @@ impl<B: HwBackend> Executor<B> {
         persister: crate::persistence::StatePersister,
     ) -> (Self, watch::Receiver<ProfileState>) {
         let (state_tx, state_rx) = watch::channel(initial_state);
+        let (limits_tx, _) = watch::channel(device_limits.clone());
 
         let executor = Self {
             backend,
             device_limits,
+            limits_tx,
             config,
             transition_rx,
             state_tx,
@@ -66,6 +71,13 @@ impl<B: HwBackend> Executor<B> {
         };
 
         (executor, state_rx)
+    }
+
+    /// Subscribe to the live hardware power limits. The value is updated
+    /// whenever the executor re-reads the limits and finds them changed
+    /// (boot/resume and AC/DC edges).
+    pub fn limits_receiver(&self) -> watch::Receiver<PowerEnvelopeLimits> {
+        self.limits_tx.subscribe()
     }
 
     /// Drains the transition channel until it closes, applying the
@@ -196,6 +208,7 @@ impl<B: HwBackend> Executor<B> {
                     new_sppt_min = limits.sppt_min.0,
                     "Hardware power limits changed, adopting the new range"
                 );
+                self.limits_tx.send_replace(limits.clone());
                 self.device_limits = limits;
             }
             Ok(_) => {}
@@ -649,6 +662,50 @@ mod tests {
             );
         }
 
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// The D-Bus layer reads limits from `limits_receiver()`; it must
+    /// follow the executor's re-reads instead of freezing the boot value.
+    #[tokio::test]
+    async fn limits_receiver_follows_ac_table_changes() {
+        let dc = limits();
+        let mut ac = limits();
+        ac.sppt_min = PowerMilliwatts(14_000);
+
+        let mut backend = MockBackend::new(sample_state().power_target.clone(), dc.clone());
+        backend.ac_limits = Some(ac.clone());
+        let handle_backend = backend.clone();
+
+        let path = std::env::temp_dir().join(format!(
+            "hpd_executor_limits_rx_test_{}.toml",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let persister = crate::persistence::StatePersister::new(&path);
+        let (tx, rx) = mpsc::channel(8);
+        let (executor, _state_rx) = Executor::new(
+            backend,
+            sample_state(),
+            dc.clone(),
+            RuntimeConfig::DEFAULT,
+            rx,
+            tx.clone(),
+            persister,
+        );
+        let limits_rx = executor.limits_receiver();
+        assert_eq!(*limits_rx.borrow(), dc);
+
+        let handle = tokio::spawn(executor.run());
+        handle_backend.ac_connected.store(true, Ordering::SeqCst);
+        tx.send(Transition::AcPowerChanged(true)).await.unwrap();
+        tx.send(Transition::Shutdown).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), handle)
+            .await
+            .expect("executor must drain and exit")
+            .expect("executor task must not panic");
+
+        assert_eq!(*limits_rx.borrow(), ac);
         let _ = std::fs::remove_file(&path);
     }
 }

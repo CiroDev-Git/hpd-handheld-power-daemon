@@ -15,6 +15,10 @@ not part of the published repository.
 
 ### Fixed
 
+- `get_hardware_limits` served the boot-time limits forever. The executor
+  now publishes its (re-read) hardware limits through a `watch` channel and
+  the D-Bus interface reads from it, so clients see the AC/DC table in use.
+  The D-Bus method signature is unchanged.
 - Security: the PPD compat shim's `ActiveProfile` setter (no polkit, by
   design) accepted any string, which `ProfileName::from_str` turned into
   `Custom(..)` and the root daemon wrote to `platform_profile`. It now only
