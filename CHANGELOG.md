@@ -15,6 +15,11 @@ not part of the published repository.
 
 ### Fixed
 
+- The executor no longer blocks a tokio worker on hardware I/O: backend
+  effects (sysfs writes, the 75 ms SPPT/FPPT settle-retry sleep, read-backs
+  for rollback) and the boot/resume/AC limit and AC-state re-reads now run on
+  the blocking pool via `spawn_blocking`, awaited one at a time so effect
+  ordering is unchanged.
 - `get_hardware_limits` served the boot-time limits forever. The executor
   now publishes its (re-read) hardware limits through a `watch` channel and
   the D-Bus interface reads from it, so clients see the AC/DC table in use.
