@@ -90,21 +90,21 @@ mod linux {
         last: &mut Option<bool>,
     ) -> Result<(), ()> {
         let current = read_mains_online_at(root);
-        if let Some(is_ac_plugged) = current {
-            if *last != current {
-                *last = current;
-                info!(
-                    "⚡ Hardware event detected: Charger connected = {}",
-                    is_ac_plugged
-                );
-                if tx
-                    .send(Transition::AcPowerChanged(is_ac_plugged))
-                    .await
-                    .is_err()
-                {
-                    error!("Netlink monitor: executor unavailable. Stopping monitor.");
-                    return Err(());
-                }
+        if let Some(is_ac_plugged) = current
+            && *last != current
+        {
+            *last = current;
+            info!(
+                "⚡ Hardware event detected: Charger connected = {}",
+                is_ac_plugged
+            );
+            if tx
+                .send(Transition::AcPowerChanged(is_ac_plugged))
+                .await
+                .is_err()
+            {
+                error!("Netlink monitor: executor unavailable. Stopping monitor.");
+                return Err(());
             }
         }
         Ok(())
