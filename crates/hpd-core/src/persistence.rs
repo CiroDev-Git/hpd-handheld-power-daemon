@@ -3,10 +3,10 @@
 //! Atomic on-disk persistence for [`ProfileState`].
 
 use crate::state::ProfileState;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::fs;
 use tokio::io::AsyncWriteExt;
-use tracing::{debug, error};
+use tracing::{debug, error, warn};
 
 /// Owns the path to the TOML state file and handles atomic writes
 /// (temp file + rename).
@@ -87,10 +87,27 @@ impl StatePersister {
 
         if let Err(e) = fs::rename(&tmp_path, &self.path).await {
             error!("Failed to commit state file: {}", e);
-        } else {
-            debug!("State persisted successfully to {}", self.path.display());
+            return;
         }
+
+        // The rename is a directory-entry change: until the *directory* is
+        // fsynced a power cut can still roll it back to the old file (or
+        // lose the entry). Best-effort — the data itself is already safe.
+        if let Err(e) = sync_parent_dir(&self.path).await {
+            warn!("Failed to fsync state directory: {}", e);
+        }
+        debug!("State persisted successfully to {}", self.path.display());
     }
+}
+
+/// `fsync` the directory containing `path` so a preceding `rename` into it
+/// is durable. A bare relative file name resolves to the current directory.
+async fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+    let dir = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::File::open(dir).await?.sync_all().await
 }
 
 #[cfg(test)]
@@ -189,6 +206,18 @@ mod tests {
         let persister = StatePersister::new(&path);
         assert!(persister.load().await.is_none());
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The post-rename directory fsync must work on a real directory and
+    /// report (not hide) a missing one.
+    #[tokio::test]
+    async fn sync_parent_dir_syncs_existing_and_reports_missing_directories() {
+        let path = fresh_temp_path("dirsync");
+        assert!(sync_parent_dir(&path).await.is_ok());
+        let missing = std::env::temp_dir()
+            .join(format!("hpd_no_such_dir_{}", std::process::id()))
+            .join("state.toml");
+        assert!(sync_parent_dir(&missing).await.is_err());
     }
 
     #[tokio::test]

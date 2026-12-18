@@ -15,6 +15,8 @@ not part of the published repository.
 
 ### Fixed
 
+- State persistence now also fsyncs the parent directory after the atomic
+  rename, so a power cut right after a save cannot roll the rename back.
 - hwmon discovery walks `/sys/class/hwmon` (via `SysfsIo::read_dir_names`)
   instead of probing a fixed `hwmon0..hwmon23` range, so a node registered
   at a higher index is no longer reported as missing.
