@@ -15,6 +15,11 @@ not part of the published repository.
 
 ### Fixed
 
+- `cpu_busy_pct` telemetry: the `/proc/stat` baseline was consumed by
+  whichever D-Bus client polled first, so concurrent clients (plugin +
+  `hpdctl`) got `None` or noisy short windows. The backend now owns the
+  sampling (one sample per ~1 s, cached) and every client sees the same
+  value.
 - State persistence now also fsyncs the parent directory after the atomic
   rename, so a power cut right after a save cannot roll the rename back.
 - hwmon discovery walks `/sys/class/hwmon` (via `SysfsIo::read_dir_names`)

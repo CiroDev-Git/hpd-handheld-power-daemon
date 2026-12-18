@@ -563,8 +563,8 @@ impl PowerDaemonInterface {
     /// (`s`, raw kernel string), `battery_health_pct` (`u`),
     /// `battery_cycles` (`u`), `cpu_freq_mhz` / `gpu_freq_mhz` (`u`),
     /// `gpu_busy_pct` (`u`, 0-100), `cpu_busy_pct` (`u`, 0-100 — averaged
-    /// over the interval since the previous call, absent on the first
-    /// call after daemon start), `vram_used_mb` / `vram_total_mb` (`u`),
+    /// over the daemon's own ~1 s sampling interval, shared by all clients,
+    /// absent until the first delta exists after daemon start), `vram_used_mb` / `vram_total_mb` (`u`),
     /// `gpu_throttle_status` (`t`, raw bitmask — no current backend
     /// populates this).
     ///
