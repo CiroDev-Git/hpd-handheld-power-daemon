@@ -36,12 +36,13 @@ use crate::polkit;
 /// daemon — an [`mpsc::Sender`] for emitting [`Transition`]s into the
 /// executor, a [`watch::Receiver`] for reading the current
 /// [`ProfileState`] in property getters without locking, and a frozen
-/// snapshot of the hardware [`PowerEnvelopeLimits`] for the
-/// `get_hardware_limits` reply.
+/// live view of the hardware [`PowerEnvelopeLimits`] (a watch channel the
+/// executor updates when it re-reads them) for the `get_hardware_limits`
+/// reply.
 pub struct PowerDaemonInterface {
     tx: mpsc::Sender<Transition>,
     state_rx: watch::Receiver<ProfileState>,
-    limits: PowerEnvelopeLimits,
+    limits_rx: watch::Receiver<PowerEnvelopeLimits>,
     /// Shared backend handle, used only to read live telemetry (fan RPM,
     /// temperatures) on demand. Command mutations still flow through
     /// `tx` into the executor — this handle is never used to write.
@@ -59,7 +60,8 @@ impl PowerDaemonInterface {
     /// Build the interface from the daemon's wiring. `tx` is the
     /// command lane into the [`Executor`](hpd_core::executor::Executor);
     /// `state_rx` is the live state mirror property getters read from;
-    /// `limits` is the immutable hardware envelope detected at startup;
+    /// `limits_rx` is the executor's live hardware envelope (re-read on
+    /// boot/resume and AC/DC edges, so it never goes stale);
     /// `backend` is the shared handle used for live telemetry reads;
     /// `ppd_shim_active` is flipped by the daemon once it knows whether
     /// the `net.hadess.PowerProfiles` compat shim actually claimed its
@@ -67,14 +69,14 @@ impl PowerDaemonInterface {
     pub fn new(
         tx: mpsc::Sender<Transition>,
         state_rx: watch::Receiver<ProfileState>,
-        limits: PowerEnvelopeLimits,
+        limits_rx: watch::Receiver<PowerEnvelopeLimits>,
         backend: Arc<dyn HwBackend>,
         ppd_shim_active: Arc<AtomicBool>,
     ) -> Self {
         Self {
             tx,
             state_rx,
-            limits,
+            limits_rx,
             backend,
             ppd_shim_active,
         }
@@ -271,11 +273,12 @@ impl PowerDaemonInterface {
     /// Hardware-imposed envelope limits (all watts):
     /// `(spl_min, spl_max, sppt_max, fppt_max)`.
     async fn get_hardware_limits(&self) -> zbus::fdo::Result<(u32, u32, u32, u32)> {
+        let limits = self.limits_rx.borrow().clone();
         Ok((
-            self.limits.spl_min.as_watts(),
-            self.limits.spl_max.as_watts(),
-            self.limits.sppt_max.as_watts(),
-            self.limits.fppt_max.as_watts(),
+            limits.spl_min.as_watts(),
+            limits.spl_max.as_watts(),
+            limits.sppt_max.as_watts(),
+            limits.fppt_max.as_watts(),
         ))
     }
 
@@ -560,8 +563,8 @@ impl PowerDaemonInterface {
     /// (`s`, raw kernel string), `battery_health_pct` (`u`),
     /// `battery_cycles` (`u`), `cpu_freq_mhz` / `gpu_freq_mhz` (`u`),
     /// `gpu_busy_pct` (`u`, 0-100), `cpu_busy_pct` (`u`, 0-100 — averaged
-    /// over the interval since the previous call, absent on the first
-    /// call after daemon start), `vram_used_mb` / `vram_total_mb` (`u`),
+    /// over the daemon's own ~1 s sampling interval, shared by all clients,
+    /// absent until the first delta exists after daemon start), `vram_used_mb` / `vram_total_mb` (`u`),
     /// `gpu_throttle_status` (`t`, raw bitmask — no current backend
     /// populates this).
     ///
@@ -969,6 +972,12 @@ mod tests {
         }
     }
 
+    /// A limits receiver whose sender is gone: `borrow()` keeps serving
+    /// the last value, which is all most tests need.
+    fn sample_limits_rx() -> watch::Receiver<PowerEnvelopeLimits> {
+        watch::channel(sample_limits()).1
+    }
+
     fn sample_limits() -> PowerEnvelopeLimits {
         PowerEnvelopeLimits {
             spl_min: PowerMilliwatts(7000),
@@ -997,7 +1006,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx,
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             backend,
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1214,7 +1223,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx,
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             backend,
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1272,7 +1281,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx,
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             backend,
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1295,7 +1304,7 @@ mod tests {
         PowerDaemonInterface::new(
             tx,
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             backend,
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         )
@@ -1347,7 +1356,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx.clone(),
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             Arc::new(TelemetryFixture),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1360,7 +1369,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx.clone(),
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             Arc::new(TelemetryFixture),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1378,7 +1387,7 @@ mod tests {
         let iface = PowerDaemonInterface::new(
             tx,
             state_rx,
-            sample_limits(),
+            sample_limits_rx(),
             Arc::new(TelemetryFixture),
             Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
@@ -1420,5 +1429,31 @@ mod tests {
         let curve = parse_fan_curve(eight_points).expect("exactly 8 points must parse");
         assert_eq!(curve.points[0], FanCurvePoint::new(45, 20));
         assert_eq!(curve.points[7], FanCurvePoint::new(92, 200));
+    }
+
+    /// Regression: `get_hardware_limits` used to return the boot-time
+    /// snapshot forever. It must follow the executor's published limits.
+    #[tokio::test]
+    async fn get_hardware_limits_follows_published_limits() {
+        let (tx, _rx) = tokio::sync::mpsc::channel(1);
+        let (_state_tx, state_rx) = tokio::sync::watch::channel(sample_state());
+        let (limits_tx, limits_rx) = tokio::sync::watch::channel(sample_limits());
+        let backend: Arc<dyn HwBackend> = Arc::new(MockBackend::new(
+            sample_state().power_target,
+            sample_limits(),
+        ));
+        let iface = PowerDaemonInterface::new(
+            tx,
+            state_rx,
+            limits_rx,
+            backend,
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        assert_eq!(iface.get_hardware_limits().await.unwrap().1, 35);
+
+        let mut narrowed = sample_limits();
+        narrowed.spl_max = PowerMilliwatts(25_000);
+        limits_tx.send_replace(narrowed);
+        assert_eq!(iface.get_hardware_limits().await.unwrap().1, 25);
     }
 }

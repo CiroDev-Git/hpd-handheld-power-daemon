@@ -208,7 +208,16 @@ pub fn reduce(
             // No PersistState here either: the executor reads the
             // authoritative value back from hardware, so a reboot
             // would re-read the same value and converge anyway.
-            new_state.active_profile = real_profile;
+            //
+            // The kernel's `custom` marker ("handlers disagree") is a
+            // read-only value that can never be written back; adopting it
+            // would make the next boot/resume re-assert write `custom` and
+            // fail. Keep the last real profile instead.
+            let is_kernel_custom =
+                matches!(&real_profile, ProfileName::Custom(c) if c.eq_ignore_ascii_case("custom"));
+            if !is_kernel_custom {
+                new_state.active_profile = real_profile;
+            }
         }
 
         Transition::SyncChargeThreshold(real_threshold) => {
@@ -713,7 +722,7 @@ fn is_locked_write(transition: &Transition) -> bool {
 /// middle of the SPL range, and at the very top of the range they can
 /// leave real headroom on the table — e.g. on the ROG Xbox Ally X,
 /// `Preset::Max` (35W SPL) only reached 40.25W SPPT / 43.75W FPPT via
-/// the 1.15/1.25 factors, short of the device's real 43W / 53W firmware
+/// the 1.15/1.25 factors, short of the device's real 45W / 55W firmware
 /// ceiling. A user who explicitly asked for the maximum preset (or hit
 /// the AC-lock's forced-max envelope) should get the actual maximum,
 /// boost rails included — below `spl_max` the multiplier is still the
@@ -1821,6 +1830,25 @@ mod tests {
             "rollback must not produce effects, got {:?}",
             out.effects
         );
+    }
+
+    /// The kernel reports `custom` when platform-profile handlers disagree.
+    /// It is not a writable value, so a rollback that reads it back must
+    /// not poison `active_profile` (the next boot/resume re-assert would
+    /// try to write `custom` to the kernel and fail).
+    #[test]
+    fn test_sync_platform_profile_ignores_the_kernel_custom_marker() {
+        let mut state = setup_state();
+        state.active_profile = ProfileName::Performance;
+        let out = reduce(
+            &state,
+            Transition::SyncPlatformProfile(ProfileName::Custom("custom".to_string())),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert_eq!(out.new_state.active_profile, ProfileName::Performance);
+        assert!(out.effects.is_empty());
     }
 
     #[test]

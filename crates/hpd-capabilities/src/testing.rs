@@ -56,6 +56,10 @@ pub struct MockBackend {
     pub charge: Arc<Mutex<u8>>,
     /// Hardware-reported envelope limits returned by `get_limits`.
     pub limits: PowerEnvelopeLimits,
+    /// When `Some`, `get_limits` reports these instead of `limits` while
+    /// `ac_connected` is true — models firmwares (asus-armoury on the
+    /// RC73XA) whose SPPT/FPPT minimums differ between the AC and DC tables.
+    pub ac_limits: Option<PowerEnvelopeLimits>,
     /// Value returned by `is_ac_connected()`.
     pub ac_connected: Arc<AtomicBool>,
     /// When true, every `set_*` returns `Err` without mutating internal
@@ -76,6 +80,7 @@ impl MockBackend {
             profile: Arc::new(Mutex::new(ProfileName::Balanced)),
             charge: Arc::new(Mutex::new(DEFAULT_CHARGE_THRESHOLD)),
             limits,
+            ac_limits: None,
             ac_connected: Arc::new(AtomicBool::new(false)),
             fail_writes: Arc::new(AtomicBool::new(false)),
             write_log: Arc::new(Mutex::new(Vec::new())),
@@ -102,6 +107,11 @@ fn fail(what: &'static str) -> HpdError {
 
 impl PowerEnvelope for MockBackend {
     fn get_limits(&self) -> Result<PowerEnvelopeLimits, HpdError> {
+        if self.ac_connected.load(Ordering::SeqCst) {
+            if let Some(ac) = &self.ac_limits {
+                return Ok(ac.clone());
+            }
+        }
         Ok(self.limits.clone())
     }
 

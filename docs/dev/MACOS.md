@@ -120,7 +120,7 @@ HPD_SIMULATOR=1 cargo run -p hpd-cli -- monitor
    `ppt_pl{1,2,3}_*`, `platform_profile{,_choices}`,
    `charge_control_end_threshold`. Initial values:
    - SPL min/max/current = 7 / 35 / 15 W
-   - SPPT max = 43 W, current = 15 W
+   - SPPT max = 45 W, current = 15 W
    - FPPT max = 55 W, current = 15 W
    - Profile = `balanced`, choices = `quiet balanced performance`
    - Charge end threshold = 80%

@@ -121,7 +121,14 @@ fn handle_cli_args() {
     }
 }
 
-#[tokio::main]
+// Fixed, small worker pool instead of tokio's default (one worker per CPU
+// core: 16 on the Ally X's Ryzen Z2 Extreme). The async side only
+// multiplexes a handful of mostly-idle tasks (executor, D-Bus, monitors);
+// every hardware write runs on the separate `spawn_blocking` pool, so extra
+// workers add idle threads and wake-ups (battery cost) without throughput.
+// The netlink monitor owns its own current-thread runtime on a dedicated
+// std::thread and is unaffected by this setting.
+#[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle_cli_args();
 
@@ -178,7 +185,7 @@ async fn run_real_main() -> Result<(), Box<dyn std::error::Error>> {
             );
             mock.create_file(
                 "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/max_value",
-                "43",
+                "45",
             );
             mock.create_file(
                 "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value",
@@ -502,12 +509,14 @@ where
     let (executor, state_rx) = Executor::new(
         backend.clone(),
         initial_state,
-        limits.clone(),
+        limits,
         daemon_config.to_runtime(),
         rx,
         internal_tx,
         persister,
     );
+
+    let limits_rx = executor.limits_receiver();
 
     // 8. Run async engine
     info!("Spawning main executor loop...");
@@ -542,7 +551,7 @@ where
     let dbus_interface = hpd_dbus::service::PowerDaemonInterface::new(
         tx.clone(),
         state_rx,
-        limits,
+        limits_rx,
         backend,
         std::sync::Arc::clone(&ppd_shim_active),
     );
@@ -557,10 +566,10 @@ where
 
     let conn_builder = if use_session_bus {
         info!("Using Session Bus (Simulator Mode)");
-        zbus::ConnectionBuilder::session()?
+        zbus::connection::Builder::session()?
     } else {
         info!("Using System Bus (Production Mode)");
-        zbus::ConnectionBuilder::system()?
+        zbus::connection::Builder::system()?
     };
 
     let conn = conn_builder
@@ -742,7 +751,7 @@ where
 #[cfg(feature = "vendor-asus")]
 async fn spawn_properties_changed_emitter(
     mut state_rx: tokio::sync::watch::Receiver<ProfileState>,
-    iface_ref: zbus::InterfaceRef<hpd_dbus::service::PowerDaemonInterface>,
+    iface_ref: zbus::object_server::InterfaceRef<hpd_dbus::service::PowerDaemonInterface>,
 ) {
     // Snapshot the initial state without holding the borrow across the await.
     let mut last = state_rx.borrow().clone();
@@ -757,7 +766,7 @@ async fn spawn_properties_changed_emitter(
         // fires only for newer mutations.
         let new = state_rx.borrow_and_update().clone();
 
-        let ctx = iface_ref.signal_context();
+        let ctx = iface_ref.signal_emitter();
         let iface = iface_ref.get().await;
 
         if new.power_target.spl != last.power_target.spl {

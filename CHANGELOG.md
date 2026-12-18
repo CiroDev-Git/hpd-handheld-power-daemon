@@ -13,7 +13,76 @@ not part of the published repository.
 
 ## [Unreleased]
 
-(Nothing yet.)
+### Fixed
+
+- `platform_profile`: the ASUS backend now prefers the per-handler
+  `/sys/class/platform-profile/*/` node whose `name` is `asus-wmi` (kernels
+  >= 6.14, where the legacy `/sys/firmware/acpi/platform_profile` aggregate
+  reads `custom` as soon as another handler such as `amd-pmf` disagrees),
+  falling back to the legacy files unchanged. `custom` is never written back
+  to the kernel, and a rollback that reads `custom` no longer replaces the
+  last real profile in `ProfileState` (which made boot/resume re-assert a
+  value the kernel rejects).
+- `cpu_busy_pct` telemetry: the `/proc/stat` baseline was consumed by
+  whichever D-Bus client polled first, so concurrent clients (plugin +
+  `hpdctl`) got `None` or noisy short windows. The backend now owns the
+  sampling (one sample per ~1 s, cached) and every client sees the same
+  value.
+- State persistence now also fsyncs the parent directory after the atomic
+  rename, so a power cut right after a save cannot roll the rename back.
+- hwmon discovery walks `/sys/class/hwmon` (via `SysfsIo::read_dir_names`)
+  instead of probing a fixed `hwmon0..hwmon23` range, so a node registered
+  at a higher index is no longer reported as missing.
+- ASUS boost-rail fallbacks (used when the driver exposes no `max_value`)
+  are now SPPT 45 W / FPPT 55 W, matching the ROG Ally X / RC73XA ceilings
+  and the simulator, instead of 43 W / 53 W.
+- The executor no longer blocks a tokio worker on hardware I/O: backend
+  effects (sysfs writes, the 75 ms SPPT/FPPT settle-retry sleep, read-backs
+  for rollback) and the boot/resume/AC limit and AC-state re-reads now run on
+  the blocking pool via `spawn_blocking`, awaited one at a time so effect
+  ordering is unchanged.
+- `get_hardware_limits` served the boot-time limits forever. The executor
+  now publishes its (re-read) hardware limits through a `watch` channel and
+  the D-Bus interface reads from it, so clients see the AC/DC table in use.
+  The D-Bus method signature is unchanged.
+- Security: the PPD compat shim's `ActiveProfile` setter (no polkit, by
+  design) accepted any string, which `ProfileName::from_str` turned into
+  `Custom(..)` and the root daemon wrote to `platform_profile`. It now only
+  accepts `power-saver`, `balanced` and `performance` and rejects anything
+  else with `InvalidArgs`.
+- AC/DC power limits: the executor now re-reads the hardware power limits on
+  every AC plug/unplug edge, not only on boot/resume. asus-armoury keeps
+  separate AC and DC tables (RC73XA SPPT minimum 14 W on AC vs 13 W on DC),
+  so a low-SPL write after plugging in could derive an SPPT below the AC
+  minimum and be rejected by the kernel.
+
+### Security
+
+- Dependencies refreshed (`cargo update`): `serde_json` moves past
+  RUSTSEC-2026-0649/0650/0659.
+- `tokio-udev` 0.7 → 0.10 drops the vulnerable `mio` 0.7.14
+  (RUSTSEC-2024-0019) and the duplicated `mio` versions. No code changes
+  were needed.
+
+### Changed
+
+- The daemon's tokio runtime now uses a fixed 2 worker threads instead of
+  one per CPU core (16 on the Ally X). Hardware I/O runs on the blocking
+  pool and the netlink monitor keeps its own runtime, so this only removes
+  idle threads.
+- `zbus` 4 → 5 (resolved to 5.13.x, the newest 5.x that builds on the 1.85
+  MSRV), with `default-features = false, features = ["tokio"]`: D-Bus now
+  runs on the tokio reactor only and the `async-io` reactor stack is gone.
+  Renames: `ConnectionBuilder` → `connection::Builder`, `SignalContext` →
+  `SignalEmitter`. No change to the D-Bus interface, CLI or on-disk state.
+
+### Known
+
+- `cargo audit` still reports three *unmaintained* warnings
+  (`zvariant`, `zbus_names`, `zvariant_derive`; RUSTSEC-2026-0370/0371/0372).
+  They have no patched version in the 5.x line: the crates were merged into
+  `zbus` 6, which requires Rust 1.89 (above the 1.85 MSRV). Clearing them
+  needs an MSRV bump together with the `zbus` 6 migration.
 
 ---
 

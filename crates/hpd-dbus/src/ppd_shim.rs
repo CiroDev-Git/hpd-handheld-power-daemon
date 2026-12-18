@@ -93,6 +93,19 @@ pub const OBJECT_PATH: &str = "/net/hadess/PowerProfiles";
 /// theoretical fallback, silently omitting the key rather than a
 /// placeholder, matching `hpd_dbus::service`'s `insert_dbus_value`
 /// convention.
+/// Strictly parse one of the three profile names PPD defines. Unlike
+/// `ProfileName::from_str` this never yields `Custom(..)`.
+fn parse_ppd_profile(s: &str) -> Result<ProfileName, String> {
+    match s {
+        "power-saver" => Ok(ProfileName::PowerSaver),
+        "balanced" => Ok(ProfileName::Balanced),
+        "performance" => Ok(ProfileName::Performance),
+        other => Err(format!(
+            "unknown profile '{other}': use power-saver, balanced or performance"
+        )),
+    }
+}
+
 fn str_value(s: impl Into<String>) -> Option<OwnedValue> {
     OwnedValue::try_from(zbus::zvariant::Value::from(s.into())).ok()
 }
@@ -326,7 +339,7 @@ impl PowerProfilesShim {
     /// documented contract exactly.
     #[zbus(signal)]
     pub async fn profile_released(
-        signal_context: &zbus::object_server::SignalContext<'_>,
+        signal_emitter: &zbus::object_server::SignalEmitter<'_>,
         cookie: u32,
     ) -> zbus::Result<()>;
 
@@ -340,7 +353,11 @@ impl PowerProfilesShim {
 
     #[zbus(property)]
     async fn set_active_profile(&self, value: String) -> zbus::Result<()> {
-        let profile = ProfileName::from_str(&value)
+        // `ProfileName::from_str` turns any unknown string into
+        // `Custom(..)`, which would be written verbatim to
+        // `platform_profile` as root by an unprivileged caller (this
+        // surface has no polkit). Accept only PPD's three profiles.
+        let profile = parse_ppd_profile(&value)
             .map_err(zbus::fdo::Error::InvalidArgs)
             .map_err(zbus::Error::from)?;
         info!(%profile, "ppd shim: ActiveProfile set directly");
@@ -456,7 +473,7 @@ pub async fn run_external_override_reconciler(
             new_profile = %current,
             "ppd shim: ActiveProfile changed externally, releasing all holds"
         );
-        let ctx = iface_ref.signal_context();
+        let ctx = iface_ref.signal_emitter();
         for cookie in released {
             if let Err(e) = PowerProfilesShim::profile_released(ctx, cookie).await {
                 warn!(error = %e, cookie, "ppd shim: failed to emit ProfileReleased");
@@ -538,6 +555,79 @@ mod tests {
             },
             rx,
         )
+    }
+
+    fn sample_state() -> ProfileState {
+        use hpd_capabilities::power::PowerEnvelopeTarget;
+        use hpd_capabilities::units::PowerMilliwatts;
+        ProfileState {
+            power_target: PowerEnvelopeTarget {
+                spl: PowerMilliwatts(15_000),
+                sppt: PowerMilliwatts(17_000),
+                fppt: Some(PowerMilliwatts(20_000)),
+            },
+            active_profile: ProfileName::Balanced,
+            charge_end_threshold: 80,
+            fan_follows_tdp: true,
+            last_dc_state: None,
+            active_fan_curve: None,
+            active_gpu_clock: None,
+            gpu_follows_tdp: false,
+            is_ac_connected: false,
+            ac_max_performance: true,
+            ac_locked: false,
+        }
+    }
+
+    /// Security regression: the `ActiveProfile` setter has no polkit, and
+    /// `ProfileName::from_str` maps unknown strings to `Custom(..)`, which
+    /// the daemon (root) would write to `platform_profile`. Unknown names
+    /// must be rejected and never reach the executor.
+    #[tokio::test]
+    async fn active_profile_setter_rejects_unknown_names() {
+        let (tx, mut rx) = mpsc::channel(8);
+        let (_state_tx, state_rx) = watch::channel(sample_state());
+        let shim = PowerProfilesShim::new(tx, state_rx);
+
+        for bad in ["custom", "turbo", "../../etc/passwd", ""] {
+            assert!(
+                shim.set_active_profile(bad.to_string()).await.is_err(),
+                "{bad:?} must be rejected"
+            );
+        }
+        assert!(rx.try_recv().is_err(), "nothing may reach the executor");
+
+        shim.set_active_profile("performance".to_string())
+            .await
+            .unwrap();
+        assert!(matches!(
+            rx.try_recv().ok(),
+            Some(Transition::SetProfile(ProfileName::Performance))
+        ));
+    }
+
+    #[test]
+    fn ppd_profile_parser_accepts_only_the_three_ppd_names() {
+        assert_eq!(
+            parse_ppd_profile("power-saver"),
+            Ok(ProfileName::PowerSaver)
+        );
+        assert_eq!(parse_ppd_profile("balanced"), Ok(ProfileName::Balanced));
+        assert_eq!(
+            parse_ppd_profile("performance"),
+            Ok(ProfileName::Performance)
+        );
+        for bad in [
+            "",
+            "custom",
+            "turbo",
+            "Performance",
+            "../../x",
+            "low-power",
+            "power-saver\n",
+        ] {
+            assert!(parse_ppd_profile(bad).is_err(), "{bad:?} must be rejected");
+        }
     }
 
     #[tokio::test]

@@ -31,11 +31,14 @@ const CPUFREQ_ROOT: &str = "/sys/devices/system/cpu/cpufreq";
 /// iowait irq softirq steal guest guest_nice`), read for
 /// [`AsusTelemetryBackend::get_cpu_busy_pct`].
 const PROC_STAT_PATH: &str = "/proc/stat";
-/// Minimum elapsed time between two `/proc/stat` samples before trusting
-/// their delta — guards a near-zero jiffies gap if telemetry is ever
-/// polled faster than the kernel's own ~10 ms tick (`USER_HZ=100`), well
-/// under the plugin's 1 Hz / 0.5 Hz polling cadences.
-const MIN_CPU_STAT_SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
+/// The daemon's own `/proc/stat` sampling interval. The busy% is a delta
+/// between two samples, so it must not depend on *who* polls or how often:
+/// the backend takes a fresh sample at most once per interval (lazily, on
+/// the first read after it elapses) and serves the same cached value to
+/// every caller in between. With concurrent D-Bus clients (Decky plugin +
+/// `hpdctl`) each client previously consumed the shared baseline and saw a
+/// tiny, noisy window or `None`.
+const CPU_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// One `/proc/stat` aggregate-CPU-line sample, for computing a busy%
 /// delta against the *next* sample — see [`AsusTelemetryBackend::get_cpu_busy_pct`].
@@ -43,6 +46,14 @@ struct CpuStatSample {
     at: Instant,
     busy_jiffies: u64,
     total_jiffies: u64,
+}
+
+/// Daemon-owned CPU sampling state: the last baseline plus the busy%
+/// computed from it, shared by every caller.
+#[derive(Default)]
+struct CpuSampler {
+    prev: Option<CpuStatSample>,
+    last_pct: Option<u8>,
 }
 
 /// [`SystemTelemetry`] implementation for ASUS AMD handhelds.
@@ -56,7 +67,9 @@ pub struct AsusTelemetryBackend<S: SysfsIo> {
     /// jiffies since boot, not a rate), so the previous sample has to
     /// live somewhere across calls; nothing upstream (no daemon-side
     /// polling loop) holds that state for us, so it lives here.
-    prev_cpu_stat: Mutex<Option<CpuStatSample>>,
+    cpu_sampler: Mutex<CpuSampler>,
+    /// Minimum time between `/proc/stat` samples (`CPU_SAMPLE_INTERVAL`).
+    cpu_sample_interval: Duration,
 }
 
 impl<S: SysfsIo> AsusTelemetryBackend<S> {
@@ -65,8 +78,17 @@ impl<S: SysfsIo> AsusTelemetryBackend<S> {
         Self {
             sysfs,
             hwmon_cache: HwmonCache::new(),
-            prev_cpu_stat: Mutex::new(None),
+            cpu_sampler: Mutex::new(CpuSampler::default()),
+            cpu_sample_interval: CPU_SAMPLE_INTERVAL,
         }
+    }
+
+    /// Test-only: shorten the sampling interval so tests need not sleep
+    /// a full second between samples.
+    #[cfg(test)]
+    fn with_cpu_sample_interval(mut self, interval: Duration) -> Self {
+        self.cpu_sample_interval = interval;
+        self
     }
 
     /// Locate the battery's `power_supply` base path, or `None` on a
@@ -327,13 +349,23 @@ impl<S: SysfsIo> SystemTelemetry for AsusTelemetryBackend<S> {
 
     /// `/proc/stat`'s aggregate `cpu` line gives cumulative jiffies
     /// since boot, not a rate — this computes `busy_delta / total_delta`
-    /// against the *previous* call, stored in `prev_cpu_stat`. Returns
-    /// `None` on the first call ever (no baseline yet) and on any call
-    /// within the minimum sample interval of the last one (too little
-    /// elapsed time for a meaningful delta) — in both cases the stored
-    /// baseline is left untouched so the *next* real call still has a
-    /// properly time-separated sample to diff against.
+    /// between two samples taken at least `CPU_SAMPLE_INTERVAL` apart.
+    /// The sampling state is owned by the backend, not by callers: within
+    /// the interval every caller gets the same cached value from the last
+    /// sample (so concurrent clients never consume each other's baseline).
+    /// `None` until the first delta exists (first call after start).
     fn get_cpu_busy_pct(&self) -> Result<Option<u8>, HpdError> {
+        let now = Instant::now();
+        let mut sampler = self
+            .cpu_sampler
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(prev) = &sampler.prev {
+            if now.duration_since(prev.at) < self.cpu_sample_interval {
+                return Ok(sampler.last_pct);
+            }
+        }
+
         if !self.sysfs.exists(PROC_STAT_PATH) {
             return Ok(None);
         }
@@ -367,37 +399,23 @@ impl<S: SysfsIo> SystemTelemetry for AsusTelemetryBackend<S> {
         let total: u64 = fields.iter().take(8).sum();
         let busy = total.saturating_sub(idle);
 
-        let now = Instant::now();
-        let mut guard = self
-            .prev_cpu_stat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match guard.as_ref() {
-            None => {
-                *guard = Some(CpuStatSample {
-                    at: now,
-                    busy_jiffies: busy,
-                    total_jiffies: total,
-                });
-                Ok(None)
-            }
-            Some(prev) if now.duration_since(prev.at) < MIN_CPU_STAT_SAMPLE_INTERVAL => Ok(None),
-            Some(prev) => {
-                let total_delta = total.saturating_sub(prev.total_jiffies);
-                let busy_delta = busy.saturating_sub(prev.busy_jiffies);
-                *guard = Some(CpuStatSample {
-                    at: now,
-                    busy_jiffies: busy,
-                    total_jiffies: total,
-                });
-                if total_delta == 0 {
-                    return Ok(None);
-                }
-                Ok(Some(
-                    (busy_delta.saturating_mul(100) / total_delta).min(100) as u8,
-                ))
-            }
+        let pct = sampler.prev.as_ref().and_then(|prev| {
+            let total_delta = total.saturating_sub(prev.total_jiffies);
+            let busy_delta = busy.saturating_sub(prev.busy_jiffies);
+            (total_delta != 0)
+                .then(|| (busy_delta.saturating_mul(100) / total_delta).min(100) as u8)
+        });
+        sampler.prev = Some(CpuStatSample {
+            at: now,
+            busy_jiffies: busy,
+            total_jiffies: total,
+        });
+        // A zero-delta sample keeps the previous value rather than
+        // blanking the field.
+        if pct.is_some() {
+            sampler.last_pct = pct;
         }
+        Ok(sampler.last_pct)
     }
 }
 
@@ -634,10 +652,11 @@ mod tests {
         let mock = MockSysfs::new();
         // total=1000, idle=850 -> busy=150.
         write_proc_stat(&mock, 100, 0, 50, 850);
-        let backend = AsusTelemetryBackend::new(mock.clone());
+        let backend = AsusTelemetryBackend::new(mock.clone())
+            .with_cpu_sample_interval(Duration::from_millis(100));
         assert_eq!(backend.get_cpu_busy_pct().unwrap(), None); // baseline only
 
-        std::thread::sleep(MIN_CPU_STAT_SAMPLE_INTERVAL + Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(150));
 
         // total=2000 (+1000), idle=950 (+100) -> busy=1050 (+900) -> 90%.
         write_proc_stat(&mock, 700, 0, 350, 950);
@@ -648,21 +667,47 @@ mod tests {
     fn cpu_busy_pct_none_and_baseline_unchanged_when_polled_too_soon() {
         let mock = MockSysfs::new();
         write_proc_stat(&mock, 100, 0, 50, 850);
-        let backend = AsusTelemetryBackend::new(mock.clone());
+        let backend = AsusTelemetryBackend::new(mock.clone())
+            .with_cpu_sample_interval(Duration::from_millis(100));
         assert_eq!(backend.get_cpu_busy_pct().unwrap(), None); // baseline
 
         // A second, wildly different sample — but called immediately
-        // (well within MIN_CPU_STAT_SAMPLE_INTERVAL), so it must be
+        // (well within the sample interval), so it must be
         // ignored rather than corrupt the next real delta.
         write_proc_stat(&mock, 900, 0, 50, 850);
         assert_eq!(backend.get_cpu_busy_pct().unwrap(), None);
 
-        std::thread::sleep(MIN_CPU_STAT_SAMPLE_INTERVAL + Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(150));
         // Delta is against the ORIGINAL baseline (100,0,50,850), not the
         // ignored one: total 1000->1900 (+900), idle 850->850 (+0) ->
         // busy delta 900 -> 100%.
         write_proc_stat(&mock, 900, 0, 1000, 850);
         assert_eq!(backend.get_cpu_busy_pct().unwrap(), Some(100));
+    }
+
+    /// Regression: the baseline used to be consumed by whichever client
+    /// polled first, so a second concurrent client got `None` (or a tiny
+    /// noisy window). Every caller within one sampling interval must see
+    /// the same value from the daemon-owned sample.
+    #[test]
+    fn cpu_busy_pct_is_shared_across_concurrent_clients() {
+        let mock = MockSysfs::new();
+        write_proc_stat(&mock, 100, 0, 50, 850);
+        let backend = AsusTelemetryBackend::new(mock.clone())
+            .with_cpu_sample_interval(Duration::from_millis(100));
+        assert_eq!(backend.get_cpu_busy_pct().unwrap(), None); // baseline
+        std::thread::sleep(Duration::from_millis(150));
+
+        write_proc_stat(&mock, 700, 0, 350, 950); // +900 busy / +1000 total
+        let client_a = backend.get_cpu_busy_pct().unwrap();
+        assert_eq!(client_a, Some(90));
+
+        // A second client polling right after (and a different /proc/stat
+        // reading) must get the same shared value, not None or a new,
+        // shorter-window delta.
+        write_proc_stat(&mock, 710, 0, 351, 1500);
+        assert_eq!(backend.get_cpu_busy_pct().unwrap(), client_a);
+        assert_eq!(backend.get_cpu_busy_pct().unwrap(), client_a);
     }
 
     #[test]

@@ -95,7 +95,7 @@ that flipped.
 ```rust
 use hpd_dbus::service::PowerDaemonInterface;
 let iface = PowerDaemonInterface::new(tx, state_rx, limits);
-zbus::ConnectionBuilder::system()?
+zbus::connection::Builder::system()?
     .name("dev.cirodev.hpd.PowerDaemon1")?
     .serve_at("/dev/cirodev/hpd/PowerDaemon1", iface)?
     .build().await?;

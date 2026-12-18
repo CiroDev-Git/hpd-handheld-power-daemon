@@ -4,15 +4,12 @@ use std::collections::HashMap;
 use zbus::proxy;
 use zbus::zvariant::OwnedValue;
 
-/// The eight `(temp_c, pwm)` points of one fan's curve.
-pub type CurvePoints = Vec<(u32, u32)>;
-
 #[proxy(
     interface = "dev.cirodev.hpd.PowerDaemon1",
     default_service = "dev.cirodev.hpd.PowerDaemon1",
     default_path = "/dev/cirodev/hpd/PowerDaemon1"
 )]
-trait PowerDaemon {
+pub(crate) trait PowerDaemon {
     fn is_ac_connected(&self) -> zbus::Result<bool>;
     /// The daemon's own version string (`CARGO_PKG_VERSION`). Errors
     /// against a daemon predating this method → caller shows "unknown".
@@ -88,9 +85,9 @@ trait PowerDaemon {
     fn get_telemetry(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
 
     /// The 8 `(temp_c, pwm)` points of the active CPU and GPU fan
-    /// curves: `(cpu_points, gpu_points)`. Empty when no curve is
+    /// curves: `(cpu_points, gpu_points)`, each a list of `(temp_c, pwm)`. Empty when no curve is
     /// programmable. Used to draw the curve.
-    fn get_fan_curve(&self) -> zbus::Result<(CurvePoints, CurvePoints)>;
+    fn get_fan_curve(&self) -> zbus::Result<(Vec<(u32, u32)>, Vec<(u32, u32)>)>;
 
     /// Daemon self-diagnostics: `(polkit_ok, missing_action_ids)`.
     /// `polkit_ok == false` means the polkit policy is not installed and
