@@ -75,7 +75,7 @@ async fn check_inner(
     action_id: &str,
 ) -> bool {
     use std::collections::HashMap;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
     let Some(sender) = header.sender() else {
         warn!(
@@ -87,8 +87,8 @@ async fn check_inner(
     let sender_name = sender.as_str().to_string();
 
     // polkit subject for a D-Bus caller: ("system-bus-name", {"name": "<unique-name>"}).
-    let mut subject_details: HashMap<String, Value<'_>> = HashMap::new();
-    subject_details.insert("name".to_string(), Value::new(sender_name.clone()));
+    let mut subject_details: HashMap<String, Variant<'_>> = HashMap::new();
+    subject_details.insert("name".to_string(), Variant::new(sender_name.clone()));
     let subject = ("system-bus-name".to_string(), subject_details);
 
     let details: HashMap<&str, &str> = HashMap::new();

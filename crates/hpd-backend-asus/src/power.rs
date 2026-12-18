@@ -217,11 +217,7 @@ mod tests {
                 && self
                     .remaining_failures
                     .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                        if n > 0 {
-                            Some(n - 1)
-                        } else {
-                            None
-                        }
+                        if n > 0 { Some(n - 1) } else { None }
                     })
                     .is_ok()
             {

@@ -65,15 +65,15 @@
 
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use tokio::sync::{mpsc, watch, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 use tracing::{debug, info, warn};
+use zbus::OwnedVariant;
 use zbus::interface;
 use zbus::names::OwnedUniqueName;
 use zbus::object_server::InterfaceRef;
-use zbus::zvariant::OwnedValue;
 
 use hpd_capabilities::profile::ProfileName;
 use hpd_core::state::ProfileState;
@@ -86,8 +86,8 @@ pub const BUS_NAME: &str = "net.hadess.PowerProfiles";
 /// clients.
 pub const OBJECT_PATH: &str = "/net/hadess/PowerProfiles";
 
-/// Convert an owned `String` to an `OwnedValue`, for the `aa{sv}`
-/// properties below. `OwnedValue` has no direct `From<String>` (only the
+/// Convert an owned `String` to an `OwnedVariant`, for the `aa{sv}`
+/// properties below. `OwnedVariant` has no direct `From<String>` (only the
 /// generic `TryFrom<Value>` path), so this goes through `Value` first.
 /// Practically infallible for a plain string — `None` is only a
 /// theoretical fallback, silently omitting the key rather than a
@@ -106,8 +106,8 @@ fn parse_ppd_profile(s: &str) -> Result<ProfileName, String> {
     }
 }
 
-fn str_value(s: impl Into<String>) -> Option<OwnedValue> {
-    OwnedValue::try_from(zbus::zvariant::Value::from(s.into())).ok()
+fn str_value(s: impl Into<String>) -> Option<OwnedVariant> {
+    OwnedVariant::try_from(zbus::Variant::from(s.into())).ok()
 }
 
 /// One live `HoldProfile` registration.
@@ -386,7 +386,7 @@ impl PowerProfilesShim {
     /// — there is exactly one backend, unlike upstream PPD which can mix
     /// drivers per profile.
     #[zbus(property)]
-    fn profiles(&self) -> Vec<HashMap<String, OwnedValue>> {
+    fn profiles(&self) -> Vec<HashMap<String, OwnedVariant>> {
         ["power-saver", "balanced", "performance"]
             .into_iter()
             .map(|name| {
@@ -412,7 +412,7 @@ impl PowerProfilesShim {
     /// One entry per live hold, keyed exactly as upstream documents:
     /// `ApplicationId`, `Profile`, `Reason`.
     #[zbus(property)]
-    async fn active_profile_holds(&self) -> Vec<HashMap<String, OwnedValue>> {
+    async fn active_profile_holds(&self) -> Vec<HashMap<String, OwnedVariant>> {
         self.shared
             .holds
             .lock()

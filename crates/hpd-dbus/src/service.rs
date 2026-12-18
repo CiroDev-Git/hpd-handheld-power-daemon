@@ -8,16 +8,16 @@
 
 use std::collections::HashMap;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, error};
 use zbus::interface;
-use zbus::zvariant::{OwnedValue, Value};
+use zbus::{OwnedVariant, Variant};
 
 use hpd_capabilities::backend::HwBackend;
 use hpd_capabilities::fan_curve::{
-    FanCurve, FanCurvePoint, FanCurvePreset, FanCurveSelection, FAN_CURVE_POINTS,
+    FAN_CURVE_POINTS, FanCurve, FanCurvePoint, FanCurvePreset, FanCurveSelection,
 };
 use hpd_capabilities::gpu_clock::GpuClockSelection;
 use hpd_capabilities::power::PowerEnvelopeLimits;
@@ -125,16 +125,19 @@ fn executor_down() -> zbus::fdo::Error {
 /// reading") and `get_fan_curve_constraints` (absence = "no programmable
 /// fan curve at all") — never a placeholder value either way. Silently
 /// drops a key on the (practically unreachable, for the plain scalar/
-/// string/array types this is called with) `OwnedValue` conversion
+/// string/array types this is called with) `OwnedVariant` conversion
 /// failure rather than letting one bad field take down the whole map.
-fn insert_dbus_value<T>(map: &mut HashMap<String, OwnedValue>, key: &'static str, value: Option<T>)
-where
-    Value<'static>: From<T>,
+fn insert_dbus_value<T>(
+    map: &mut HashMap<String, OwnedVariant>,
+    key: &'static str,
+    value: Option<T>,
+) where
+    Variant<'static>: From<T>,
 {
-    if let Some(v) = value {
-        if let Ok(owned) = OwnedValue::try_from(Value::<'static>::from(v)) {
-            map.insert(key.to_string(), owned);
-        }
+    if let Some(v) = value
+        && let Ok(owned) = OwnedVariant::try_from(Variant::<'static>::from(v))
+    {
+        map.insert(key.to_string(), owned);
     }
 }
 
@@ -489,7 +492,7 @@ impl PowerDaemonInterface {
     /// `temp_max_c` (`y`), `pwm_min` / `pwm_max` (`y`), `safety_floor`
     /// (`a(yy)`, `(temp_threshold_c, min_pwm)` pairs — at or above the
     /// threshold, `pwm` must be at least `min_pwm`).
-    async fn get_fan_curve_constraints(&self) -> HashMap<String, OwnedValue> {
+    async fn get_fan_curve_constraints(&self) -> HashMap<String, OwnedVariant> {
         let mut map = HashMap::new();
         let Some(curve_cap) = self.backend.fan_curve() else {
             return map;
@@ -575,7 +578,7 @@ impl PowerDaemonInterface {
     /// that question: `soc_power_mw` swings naturally with workload, and
     /// `boost_ceiling_mw` is a target, not a promise the daemon can make
     /// the firmware keep (see `docs/dev/POWER-ENFORCEMENT-GAPS.md`).
-    async fn get_telemetry(&self) -> HashMap<String, OwnedValue> {
+    async fn get_telemetry(&self) -> HashMap<String, OwnedVariant> {
         let mut map = HashMap::new();
 
         if let Some(thermal) = self.backend.thermal() {
@@ -804,7 +807,7 @@ impl PowerDaemonInterface {
     /// GPU clock range at all, or the live read failed.
     ///
     /// Keys: `range_min_mhz` / `range_max_mhz` (`u`).
-    async fn get_gpu_clock_constraints(&self) -> HashMap<String, OwnedValue> {
+    async fn get_gpu_clock_constraints(&self) -> HashMap<String, OwnedVariant> {
         let mut map = HashMap::new();
         let Some(gpu_cap) = self.backend.gpu_clock() else {
             return map;
@@ -1207,11 +1210,11 @@ mod tests {
         }
     }
 
-    fn telemetry_u32(map: &HashMap<String, OwnedValue>, key: &str) -> Option<u32> {
+    fn telemetry_u32(map: &HashMap<String, OwnedVariant>, key: &str) -> Option<u32> {
         map.get(key).and_then(|v| u32::try_from(v).ok())
     }
 
-    fn telemetry_str<'a>(map: &'a HashMap<String, OwnedValue>, key: &str) -> Option<&'a str> {
+    fn telemetry_str<'a>(map: &'a HashMap<String, OwnedVariant>, key: &str) -> Option<&'a str> {
         map.get(key).and_then(|v| <&str>::try_from(v).ok())
     }
 
@@ -1293,7 +1296,7 @@ mod tests {
         assert_eq!(telemetry_u32(&telemetry, "boost_ceiling_mw"), Some(17000));
     }
 
-    fn telemetry_u8(map: &HashMap<String, OwnedValue>, key: &str) -> Option<u8> {
+    fn telemetry_u8(map: &HashMap<String, OwnedVariant>, key: &str) -> Option<u8> {
         map.get(key).and_then(|v| u8::try_from(v).ok())
     }
 

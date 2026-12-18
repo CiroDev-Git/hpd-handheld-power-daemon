@@ -13,7 +13,28 @@ not part of the published repository.
 
 ## [Unreleased]
 
-(Nothing yet.)
+### Changed
+
+- **MSRV raised 1.85 → 1.89** (the minimum Rust that `zbus` 6 declares);
+  `rust-toolchain.toml`, CI/release workflows, `scripts/doctor.sh` and the
+  contributor docs move together. No change to the D-Bus interface, CLI,
+  polkit actions or on-disk state.
+- `zbus` 5 → 6 (6.7.x), keeping the tokio-only reactor. zbus 6 splits its
+  API behind features, so the workspace now enables `tokio`, `proxy` and
+  `service`. Code changes are mechanical renames (`Value`/`OwnedValue` →
+  `Variant`/`OwnedVariant`, `zvariant::OwnedObjectPath` →
+  `zbus::OwnedObjectPath`, bitflags-style `RequestNameFlags::DO_NOT_QUEUE`,
+  infallible `connection::Builder` setters whose errors surface at
+  `build()`).
+- Workspace edition 2021 → 2024 (let-chains collapse a few nested `if`s;
+  rustfmt 2024 style). Behavior is unchanged.
+- `thiserror` 1 → 2 and `toml` 0.8 → 1; no code changes were needed.
+
+### Security
+
+- `cargo audit` is clean again: the `zvariant`, `zbus_names` and
+  `zvariant_derive` unmaintained advisories (RUSTSEC-2026-0370/0371/0372)
+  are gone with the `zbus` 6 migration.
 
 ---
 
@@ -1824,7 +1845,7 @@ strictly.
   *(Lote 51 — Audit V2 Phase 5)*
 - **`scripts/doctor.sh` standalone preflight.** Diagnoses every
   prerequisite `install.sh` assumes — Linux + x86_64, sudo, the Rust
-  toolchain at MSRV (1.85), systemd as pid 1, D-Bus, polkit, `wheel`
+  toolchain at MSRV (1.89), systemd as pid 1, D-Bus, polkit, `wheel`
   group membership (for passwordless `hpdctl` writes), a C linker — and
   DMI-probes the board against the supported ASUS list
   (RC71L / RC72L / RC72LA / RC73XA). Reports pass/warn/fail with

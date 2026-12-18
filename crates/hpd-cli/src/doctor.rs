@@ -277,7 +277,9 @@ pub async fn print_health(proxy: &PowerDaemonProxy<'_>) -> bool {
     }
 
     if gamescope_session() {
-        println!("  session:            🎮 gamescope (Steam Game Mode) — steamos-manager is the TDP backend here");
+        println!(
+            "  session:            🎮 gamescope (Steam Game Mode) — steamos-manager is the TDP backend here"
+        );
     }
 
     println!("---------------------------------------");

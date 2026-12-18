@@ -3,9 +3,13 @@
 # Cargo.toml). Bumping this and the MSRV must travel together — the
 # moment CI advertises one version while local builds float on
 # another, contributors disagree about what compiles. Reason for the
-# current pin: 1.85 covers the [workspace.lints] floor (Rust 1.74),
-# is recent enough to use modern syntax, and is old enough that
-# every distro's packaged Rust toolchain meets it.
-channel    = "1.85.0"
+# current pin: 1.89 is the minimum Rust that zbus 6 declares
+# (rust-version = 1.89). zbus 6 is required to clear the unmaintained
+# zvariant / zbus_names / zvariant_derive advisories
+# (RUSTSEC-2026-0370/0371/0372): those crates were merged into zbus and
+# have no patched release in the 5.x line. 1.89 also covers edition 2024
+# (stable since 1.85) and let-chains (stable since 1.88). It is newer
+# than some distro-packaged toolchains; use rustup.
+channel    = "1.89.0"
 components = ["rustfmt", "clippy"]
 profile    = "minimal"

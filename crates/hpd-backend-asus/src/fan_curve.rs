@@ -25,8 +25,8 @@
 //! that lands when captures from those units exist.
 
 use hpd_capabilities::fan_curve::{
-    ActiveFanCurves, FanCurve, FanCurveConstraints, FanCurveControl, FanCurvePoint, FanCurvePreset,
-    FanCurveSelection, FAN_CURVE_POINTS,
+    ActiveFanCurves, FAN_CURVE_POINTS, FanCurve, FanCurveConstraints, FanCurveControl,
+    FanCurvePoint, FanCurvePreset, FanCurveSelection,
 };
 use hpd_error::{BackendError, HpdError};
 use hpd_sysfs::SysfsIo;

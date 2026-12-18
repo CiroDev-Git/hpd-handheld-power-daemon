@@ -13,7 +13,7 @@
 
 | Tool         | Why                                                       | Recommended source                                  |
 |--------------|-----------------------------------------------------------|-----------------------------------------------------|
-| `rustup`     | Toolchain manager. Project pins `1.85` via `rust-toolchain.toml`. | <https://rustup.rs>                          |
+| `rustup`     | Toolchain manager. Project pins `1.89` via `rust-toolchain.toml`. | <https://rustup.rs>                          |
 | `git`        | Source control.                                           | distro package.                                     |
 | `systemd`    | Service supervision. Daemon ships a unit only for systemd.| pre-installed on target distros.                    |
 | `dbus`       | IPC. The daemon binds to the **system bus** in production.| pre-installed on target distros.                    |
@@ -24,13 +24,13 @@
 ### Toolchain pin
 
 The repo carries a `rust-toolchain.toml` pinning the channel to
-`1.85`. When you `cd` into the repo, `rustup` automatically installs
+`1.89`. When you `cd` into the repo, `rustup` automatically installs
 that exact version (no manual `rustup install` needed). CI uses the
 same pin, so if local builds pass, CI builds the same compiler.
 
 ```bash
-rustup show           # confirms 1.85 active
-cargo --version       # → cargo 1.85.x
+rustup show           # confirms 1.89 active
+cargo --version       # → cargo 1.89.x
 ```
 
 ### Distro hints

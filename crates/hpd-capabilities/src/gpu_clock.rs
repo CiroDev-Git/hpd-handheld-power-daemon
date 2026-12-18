@@ -212,9 +212,10 @@ mod tests {
             max_mhz: 1600,
         };
         let err = r.validate_against(&sample_constraints()).unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("outside the device's supported range"));
+        assert!(
+            err.to_string()
+                .contains("outside the device's supported range")
+        );
     }
 
     #[test]

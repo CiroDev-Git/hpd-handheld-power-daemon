@@ -47,7 +47,7 @@ a clear name + reachable email are required for attribution.
 
 ### Toolchain
 
-The workspace pins `rust-toolchain.toml` to **`1.85.0`**. `rustup`
+The workspace pins `rust-toolchain.toml` to **`1.89.0`**. `rustup`
 installs that automatically when you `cd` into the repo. **Do not
 bump the toolchain in a contribution PR** unless the PR is about
 the toolchain bump itself — touch only what the PR description says

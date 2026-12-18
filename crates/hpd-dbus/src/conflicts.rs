@@ -200,10 +200,10 @@ async fn live_owners(conn: &zbus::Connection, candidates: &[(&str, &str)]) -> Ve
         // `GetNameOwner` errors (`NameHasNoOwner`) when nobody owns it —
         // that's "not found", not a failure worth logging.
         let owner: Option<String> = proxy.call("GetNameOwner", &(bus_name,)).await.ok();
-        if let Some(owner) = owner {
-            if Some(owner.as_str()) != our_name {
-                found.push(name.to_string());
-            }
+        if let Some(owner) = owner
+            && Some(owner.as_str()) != our_name
+        {
+            found.push(name.to_string());
         }
     }
     found
@@ -231,10 +231,10 @@ async fn active_units(conn: &zbus::Connection, candidates: &[(&str, &str)]) -> V
         String,
         String,
         String,
-        zbus::zvariant::OwnedObjectPath,
+        zbus::OwnedObjectPath,
         u32,
         String,
-        zbus::zvariant::OwnedObjectPath,
+        zbus::OwnedObjectPath,
     );
 
     let proxy = match zbus::Proxy::new(
