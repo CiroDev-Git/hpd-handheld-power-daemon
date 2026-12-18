@@ -121,7 +121,14 @@ fn handle_cli_args() {
     }
 }
 
-#[tokio::main]
+// Fixed, small worker pool instead of tokio's default (one worker per CPU
+// core: 16 on the Ally X's Ryzen Z2 Extreme). The async side only
+// multiplexes a handful of mostly-idle tasks (executor, D-Bus, monitors);
+// every hardware write runs on the separate `spawn_blocking` pool, so extra
+// workers add idle threads and wake-ups (battery cost) without throughput.
+// The netlink monitor owns its own current-thread runtime on a dedicated
+// std::thread and is unaffected by this setting.
+#[tokio::main(worker_threads = 2)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     handle_cli_args();
 

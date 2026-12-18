@@ -45,6 +45,10 @@ not part of the published repository.
 
 ### Changed
 
+- The daemon's tokio runtime now uses a fixed 2 worker threads instead of
+  one per CPU core (16 on the Ally X). Hardware I/O runs on the blocking
+  pool and the netlink monitor keeps its own runtime, so this only removes
+  idle threads.
 - `zbus` 4 → 5 (resolved to 5.13.x, the newest 5.x that builds on the 1.85
   MSRV), with `default-features = false, features = ["tokio"]`: D-Bus now
   runs on the tokio reactor only and the `async-io` reactor stack is gone.
