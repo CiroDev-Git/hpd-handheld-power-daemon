@@ -68,7 +68,7 @@ pub struct AsusTelemetryBackend<S: SysfsIo> {
     /// live somewhere across calls; nothing upstream (no daemon-side
     /// polling loop) holds that state for us, so it lives here.
     cpu_sampler: Mutex<CpuSampler>,
-    /// Minimum time between `/proc/stat` samples ([`CPU_SAMPLE_INTERVAL`]).
+    /// Minimum time between `/proc/stat` samples (`CPU_SAMPLE_INTERVAL`).
     cpu_sample_interval: Duration,
 }
 
@@ -349,7 +349,7 @@ impl<S: SysfsIo> SystemTelemetry for AsusTelemetryBackend<S> {
 
     /// `/proc/stat`'s aggregate `cpu` line gives cumulative jiffies
     /// since boot, not a rate — this computes `busy_delta / total_delta`
-    /// between two samples taken at least [`CPU_SAMPLE_INTERVAL`] apart.
+    /// between two samples taken at least `CPU_SAMPLE_INTERVAL` apart.
     /// The sampling state is owned by the backend, not by callers: within
     /// the interval every caller gets the same cached value from the last
     /// sample (so concurrent clients never consume each other's baseline).
