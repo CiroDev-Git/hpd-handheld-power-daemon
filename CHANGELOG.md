@@ -11,7 +11,7 @@ not part of the published repository.
 
 ---
 
-## [Unreleased]
+## [3.3.1] — 2026-12-18
 
 ### Fixed
 
