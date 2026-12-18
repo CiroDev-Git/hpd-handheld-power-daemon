@@ -15,6 +15,9 @@ not part of the published repository.
 
 ### Fixed
 
+- hwmon discovery walks `/sys/class/hwmon` (via `SysfsIo::read_dir_names`)
+  instead of probing a fixed `hwmon0..hwmon23` range, so a node registered
+  at a higher index is no longer reported as missing.
 - ASUS boost-rail fallbacks (used when the driver exposes no `max_value`)
   are now SPPT 45 W / FPPT 55 W, matching the ROG Ally X / RC73XA ceilings
   and the simulator, instead of 43 W / 53 W.

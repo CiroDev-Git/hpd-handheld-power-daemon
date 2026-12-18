@@ -20,31 +20,34 @@ use hpd_sysfs::SysfsIo;
 /// it, so addressing attributes from here is stable.
 const HWMON_CLASS_DIR: &str = "/sys/class/hwmon";
 
-/// Upper bound (exclusive) on hwmon indices we probe. Generous — a
-/// handheld typically registers a dozen or so hwmon devices (battery,
-/// AC, NVMe, amdgpu, k10temp, asus, asus_custom_fan_curve, USB-C PD,
-/// Wi-Fi…), and the scan stops at the first name match anyway.
-const MAX_HWMON_INDEX: u8 = 24;
-
 /// Return the `/sys/class/hwmon/hwmonN` base path of the first hwmon
 /// device whose `name` attribute equals `name`, or `None` if no such
 /// device is present.
+///
+/// Walks the class directory (so an index beyond any fixed bound is still
+/// found) in ascending numeric order, which keeps the result deterministic
+/// when two nodes share a name.
 pub(crate) fn find_hwmon_by_name<S: SysfsIo>(sysfs: &S, name: &str) -> Option<String> {
-    for i in 0..MAX_HWMON_INDEX {
-        let base = format!("{HWMON_CLASS_DIR}/hwmon{i}");
-        let name_path = format!("{base}/name");
-        if let Ok(found) = sysfs.read_string(&name_path) {
-            if found.trim() == name {
-                return Some(base);
-            }
-        }
-    }
-    None
+    let mut entries: Vec<(u32, String)> = sysfs
+        .read_dir_names(HWMON_CLASS_DIR)
+        .into_iter()
+        .filter_map(|entry| {
+            let idx = entry.strip_prefix("hwmon")?.parse::<u32>().ok()?;
+            Some((idx, entry))
+        })
+        .collect();
+    entries.sort_unstable();
+
+    entries.into_iter().find_map(|(_, entry)| {
+        let base = format!("{HWMON_CLASS_DIR}/{entry}");
+        let found = sysfs.read_string(format!("{base}/name")).ok()?;
+        (found.trim() == name).then_some(base)
+    })
 }
 
 /// Per-instance cache of hwmon `name` → base path, so a backend polled at
-/// ~1 Hz (temperatures, fan RPM, telemetry) does not re-scan up to
-/// [`MAX_HWMON_INDEX`] sysfs nodes on every read. hwmon indices are only
+/// ~1 Hz (temperatures, fan RPM, telemetry) does not re-scan the
+/// whole hwmon class directory on every read. hwmon indices are only
 /// reassigned between boots or a driver reload, so [`Self::resolve`]
 /// trusts a cache hit after one cheap confirmation read of `{base}/name`
 /// (much less work than a full rescan, and correctly tells "index
@@ -130,6 +133,21 @@ mod tests {
 
     use super::*;
     use hpd_sysfs::MockSysfs;
+
+    /// Regression: discovery used to probe a fixed `0..24` index range,
+    /// so a node registered at a higher index (many USB/NVMe/Wi-Fi hwmons
+    /// ahead of it) was invisible and fans/temps silently read as absent.
+    #[test]
+    fn finds_node_beyond_the_old_fixed_index_bound() {
+        let mock = MockSysfs::new();
+        mock.create_file("sys/class/hwmon/hwmon2/name", "acpi_fan");
+        mock.create_file("sys/class/hwmon/hwmon31/name", "asus");
+
+        assert_eq!(
+            find_hwmon_by_name(&mock, "asus"),
+            Some("/sys/class/hwmon/hwmon31".to_string())
+        );
+    }
 
     #[test]
     fn finds_node_by_name_not_index() {
