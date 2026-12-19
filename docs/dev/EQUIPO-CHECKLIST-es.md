@@ -6,12 +6,14 @@
 > RC73XA u otro Ally). Cada punto indica el comando, qué observar y qué
 > reportar. Todo lo de las secciones 1 a 5 ya está cubierto por tests
 > unitarios con mocks; aquí se confirma el comportamiento real.
-> Compilar e instalar primero la rama (`./install.sh`) y reiniciar el
-> servicio: `sudo systemctl restart hpd`.
+> Todo se instala desde el **release publicado** (binarios construidos por
+> CI), nunca compilando en el dispositivo: descargar el tarball del release,
+> instalarlo y reiniciar el servicio: `sudo systemctl restart hpd`.
+> Lo que falte validar de una rama requiere antes cortar un release.
 
 ## 1. Límites AC/DC y `get_hardware_limits` (items 2 y 4)
 
-1. En batería: `hpdctl status` y `busctl --system call dev.cirodev.hpd
+1. En batería: `hpdctl status` y `busctl --system call dev.cirodev.hpd.PowerDaemon1
    /dev/cirodev/hpd/PowerDaemon1 dev.cirodev.hpd.PowerDaemon1
    GetHardwareLimits`. Anotar `(spl_min, spl_max, sppt_max, fppt_max)`.
 2. Leer los límites crudos DC:
@@ -49,7 +51,7 @@
    RPM de ventilador presentes). Reportar si algún nodo `asus` /
    `asus_custom_fan_curve` está en índice >= 24.
 2. **cpu_busy_pct compartido:** en dos terminales a la vez, `watch -n 0.5
-   'busctl --system call dev.cirodev.hpd /dev/cirodev/hpd/PowerDaemon1
+   'busctl --system call dev.cirodev.hpd.PowerDaemon1 /dev/cirodev/hpd/PowerDaemon1
    dev.cirodev.hpd.PowerDaemon1 GetTelemetry | tr , "\n" | grep -A1
    cpu_busy'`. **Esperado:** ambos ven el mismo valor (se actualiza ~1 vez
    por segundo) y nunca desaparece entre muestras.

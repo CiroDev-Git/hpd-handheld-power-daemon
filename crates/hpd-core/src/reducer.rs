@@ -277,7 +277,8 @@ pub fn reduce(
                     o.effects.push(Effect::PersistState);
                     o
                 } else {
-                    // Lock OFF: fully manual — plugging in changes nothing.
+                    // Lock OFF: fully manual — no lever changes (the envelope is
+                    // still re-asserted below: the AC table became live).
                     info!("Charger plugged: AC lock disabled, no change (manual mode)");
                     ReducerOutput {
                         new_state: state.clone(),
@@ -319,6 +320,7 @@ pub fn reduce(
                 }
             };
 
+            reassert_envelope_on_ac_edge(&mut output, device_limits);
             output.new_state.is_ac_connected = is_plugged;
             return Ok(output);
         }
@@ -675,6 +677,46 @@ fn reassert_curve_after_profile(new_state: &mut ProfileState, effects: &mut Vec<
 /// envelope, so this re-asserts unconditionally.
 fn reassert_envelope_after_profile(new_state: &ProfileState, effects: &mut Vec<Effect>) {
     effects.push(Effect::ApplyPowerEnvelope(new_state.power_target.clone()));
+}
+
+/// Re-assert the power envelope on every AC/DC edge, whatever else the
+/// edge did (or didn't do).
+///
+/// The asus-armoury driver keeps **separate** PPT tables for AC and DC and
+/// switches between them whenever the power source changes, so the table
+/// that becomes live may hold stale values even though hpd's own state is
+/// unchanged ("already equal in our state" is not "enforced by the
+/// hardware" — same class as [`reassert_envelope_after_profile`]). Seen
+/// on-device (RC73XA): after unplugging, the DC table still read 17/21/26 W
+/// while hpd reported 35 W.
+///
+/// The envelope is also raised to the *new* table's SPPT/FPPT minimums
+/// (`device_limits` are refreshed by the executor before reducing), since
+/// AC's SPPT floor (14 W) is above DC's (13 W) and a target derived under
+/// the other table would be rejected with `EINVAL`. Any envelope effect the
+/// edge already produced is rewritten to the clamped value; otherwise one is
+/// inserted first, so a profile write (which always carries its own
+/// envelope re-write) keeps its ordering.
+fn reassert_envelope_on_ac_edge(output: &mut ReducerOutput, device_limits: &PowerEnvelopeLimits) {
+    let target = &mut output.new_state.power_target;
+    target.sppt = PowerMilliwatts(target.sppt.0.max(device_limits.sppt_min.0));
+    if let Some(fppt) = target.fppt {
+        target.fppt = Some(PowerMilliwatts(
+            fppt.0.max(device_limits.fppt_min.0).max(target.sppt.0),
+        ));
+    }
+    let target = output.new_state.power_target.clone();
+
+    let mut present = false;
+    for effect in &mut output.effects {
+        if let Effect::ApplyPowerEnvelope(t) = effect {
+            *t = target.clone();
+            present = true;
+        }
+    }
+    if !present {
+        output.effects.insert(0, Effect::ApplyPowerEnvelope(target));
+    }
 }
 
 /// Whether a transition is a user-initiated power/cooling write that the
@@ -1124,6 +1166,141 @@ mod tests {
         assert_eq!(preset_spl_watts(TdpPreset::Efficiency, &cfg), 21);
     }
 
+    // ---------- AC/DC edge: envelope is always re-asserted ----------
+    //
+    // Regression (RC73XA, on-device 2026-12-18): the asus-armoury driver
+    // keeps SEPARATE PPT tables for AC and DC and switches between them on
+    // every power-source change. The reducer used to write the envelope only
+    // when it differed from its own state, so after unplugging with a
+    // snapshot equal to the forced-max state the DC table stayed at its
+    // stale values (17/21/26 W) while hpd reported 35 W.
+
+    fn envelope_effects(out: &ReducerOutput) -> Vec<PowerEnvelopeTarget> {
+        out.effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::ApplyPowerEnvelope(t) => Some(t.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ac_edge_state(plugged: bool) -> ProfileState {
+        let mut state = setup_state();
+        state.is_ac_connected = plugged;
+        state.power_target = PowerEnvelopeTarget {
+            spl: PowerMilliwatts(35_000),
+            sppt: PowerMilliwatts(40_250),
+            fppt: Some(PowerMilliwatts(43_750)),
+        };
+        state
+    }
+
+    #[test]
+    fn unplug_with_snapshot_equal_to_current_still_writes_envelope() {
+        let mut state = ac_edge_state(true);
+        state.active_profile = ProfileName::Performance;
+        state.last_dc_state = Some(DcSnapshot {
+            power_target: state.power_target.clone(),
+            active_profile: state.active_profile.clone(),
+            active_fan_curve: state.active_fan_curve,
+            fan_follows_tdp: state.fan_follows_tdp,
+            active_gpu_clock: None,
+            gpu_follows_tdp: false,
+        });
+        let out = reduce(
+            &state,
+            Transition::AcPowerChanged(false),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert_eq!(envelope_effects(&out), vec![state.power_target.clone()]);
+    }
+
+    #[test]
+    fn plug_with_lock_off_still_writes_envelope() {
+        let mut state = ac_edge_state(false);
+        state.ac_max_performance = false;
+        let out = reduce(
+            &state,
+            Transition::AcPowerChanged(true),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert_eq!(envelope_effects(&out), vec![state.power_target.clone()]);
+        assert!(out.new_state.is_ac_connected);
+    }
+
+    #[test]
+    fn unplug_with_lock_off_still_writes_envelope() {
+        let mut state = ac_edge_state(true);
+        state.ac_max_performance = false;
+        let out = reduce(
+            &state,
+            Transition::AcPowerChanged(false),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert_eq!(envelope_effects(&out), vec![state.power_target.clone()]);
+    }
+
+    #[test]
+    fn ac_edge_envelope_is_raised_to_the_new_table_minimums() {
+        // Target derived under DC minimums (SPPT 13 W) must not be written
+        // verbatim once the AC table (SPPT >= 14 W) is the live one.
+        let mut state = ac_edge_state(false);
+        state.ac_max_performance = false;
+        state.power_target = PowerEnvelopeTarget {
+            spl: PowerMilliwatts(10_000),
+            sppt: PowerMilliwatts(13_000),
+            fppt: Some(PowerMilliwatts(13_000)),
+        };
+        let mut ac_limits = setup_limits();
+        ac_limits.sppt_min = PowerMilliwatts(14_000);
+        ac_limits.fppt_min = PowerMilliwatts(19_000);
+        let out = reduce(
+            &state,
+            Transition::AcPowerChanged(true),
+            &ac_limits,
+            &setup_config(),
+        )
+        .unwrap();
+        let written = envelope_effects(&out);
+        assert_eq!(written.len(), 1);
+        assert!(
+            written[0].sppt.0 >= 14_000,
+            "SPPT below AC minimum: {written:?}"
+        );
+        assert!(
+            written[0].fppt.unwrap().0 >= 19_000,
+            "FPPT below AC minimum: {written:?}"
+        );
+        assert_eq!(written[0].spl, PowerMilliwatts(10_000));
+        assert_eq!(
+            out.new_state.power_target, written[0],
+            "state must match what is written"
+        );
+    }
+
+    #[test]
+    fn duplicate_ac_event_still_writes_nothing() {
+        let state = ac_edge_state(true);
+        let out = reduce(
+            &state,
+            Transition::AcPowerChanged(true),
+            &setup_limits(),
+            &setup_config(),
+        )
+        .unwrap();
+        assert!(
+            out.effects.is_empty(),
+            "debounced duplicate must stay a no-op"
+        );
+    }
+
     // ---------- AcPowerChanged ----------
 
     #[test]
@@ -1244,10 +1421,13 @@ mod tests {
         assert_eq!(out.new_state.active_profile, before.active_profile);
         assert_eq!(out.new_state.active_fan_curve, before.active_fan_curve);
         assert!(out.new_state.last_dc_state.is_none());
-        assert!(
-            out.effects.is_empty(),
-            "lock-off plug must produce no effects, got {:?}",
-            out.effects
+        // No state change and no profile/curve/persist effects — the ONLY
+        // effect is re-writing the unchanged envelope into the AC table
+        // that just became live (see `reassert_envelope_on_ac_edge`).
+        assert_eq!(
+            out.effects,
+            vec![Effect::ApplyPowerEnvelope(before.power_target.clone())],
+            "lock-off plug must only re-assert the unchanged envelope"
         );
     }
 

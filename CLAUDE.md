@@ -193,7 +193,7 @@ then lives in `state.toml` and is flipped via `set_ac_max_performance`
   curve is pinned, not inferred). Effects order: power → profile → fan curve
   **last** (writing `platform_profile` can drop the EC curve).
 - **Lock off = fully manual.** With the preference off, `AcPowerChanged` (both
-  edges) is a **no-op** — plugging/unplugging changes nothing and everything
+  edges) is a **no-op for the levers** — plugging/unplugging changes no setting, only re-asserts the envelope into the newly live AC/DC table, and everything
   stays editable.
 - **Restore on unplug (lock on).** `restore_dc_state` re-applies the
   `last_dc_state` snapshot (diff-only effects) and **clears it**
