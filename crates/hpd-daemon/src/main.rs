@@ -546,6 +546,7 @@ where
     // (`get_ppd_shim_active` reads it back for `hpdctl status`/`doctor`).
     let ppd_shim = hpd_dbus::ppd_shim::PowerProfilesShim::new(tx.clone(), state_rx_for_ppd_shim);
     let ppd_shim_handle = ppd_shim.handle();
+    let ppd_shim_upower = ppd_shim.upower_alias();
     let ppd_shim_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     let dbus_interface = hpd_dbus::service::PowerDaemonInterface::new(
@@ -576,6 +577,7 @@ where
         .name(DBUS_BUS_NAME)
         .serve_at(DBUS_OBJECT_PATH, dbus_interface)
         .serve_at(hpd_dbus::ppd_shim::OBJECT_PATH, ppd_shim)
+        .serve_at(hpd_dbus::ppd_shim::UPOWER_OBJECT_PATH, ppd_shim_upower)
         .build()
         .await?;
 
@@ -594,58 +596,69 @@ where
         iface_ref,
     ));
 
-    // Try to claim the PPD compat name. Deliberately `DoNotQueue` with no
-    // `ReplaceExisting`/`AllowReplacement`: if the real `power-profiles-daemon`
+    // Try to claim the PPD compat names, independently of each other.
+    // `net.hadess.PowerProfiles` is what GNOME/older clients use;
+    // `org.freedesktop.UPower.PowerProfiles` is what Plasma 6.8 and current
+    // `powerprofilesctl` use. Deliberately `DoNotQueue` with no
+    // `ReplaceExisting`/`AllowReplacement`: if a real `power-profiles-daemon`
     // or `tuned-ppd` is live (i.e. not masked — see `hpd_dbus::conflicts`),
-    // hpd must back off rather than steal the name out from under it. Only
-    // once the name is actually granted do the shim's background tasks
-    // (external-override reconciliation, holder-disconnect detection) get
-    // spawned — an unclaimed shim would otherwise leak a `NameOwnerChanged`
-    // subscription for no reason.
-    match conn
-        .request_name_with_flags(
-            hpd_dbus::ppd_shim::BUS_NAME,
-            zbus::fdo::RequestNameFlags::DO_NOT_QUEUE,
-        )
-        .await
-    {
-        Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
-            ppd_shim_active.store(true, std::sync::atomic::Ordering::Relaxed);
-            info!(
-                name = hpd_dbus::ppd_shim::BUS_NAME,
-                "PPD compat shim active — the KDE power applet, `powerprofilesctl`, and \
-                 CachyOS's `game-performance` now control hpd"
-            );
-            let ppd_iface_ref = conn
+    // hpd must back off rather than steal the name out from under it. Both
+    // interface objects share one state; the background tasks (override
+    // reconciliation, holder-disconnect detection) are spawned once, and
+    // only if at least one name was actually granted.
+    let mut claimed_any = false;
+    for (name, label) in [
+        (hpd_dbus::ppd_shim::BUS_NAME, "net.hadess"),
+        (
+            hpd_dbus::ppd_shim::UPOWER_BUS_NAME,
+            "org.freedesktop.UPower",
+        ),
+    ] {
+        match conn
+            .request_name_with_flags(name, zbus::fdo::RequestNameFlags::DO_NOT_QUEUE)
+            .await
+        {
+            Ok(zbus::fdo::RequestNameReply::PrimaryOwner) => {
+                claimed_any = true;
+                info!(name, "PPD compat shim: claimed {label} bus name");
+            }
+            Ok(_) => {
+                warn!(
+                    name,
+                    "PPD compat shim: that name is already owned (a real \
+                     power-profiles-daemon or tuned-ppd is not masked), so hpd does not answer \
+                     on it. Run `hpdctl doctor --fix`."
+                );
+            }
+            Err(e) => {
+                warn!(error = %e, name, "PPD compat shim: could not request bus name");
+            }
+        }
+    }
+    if claimed_any {
+        ppd_shim_active.store(true, std::sync::atomic::Ordering::Relaxed);
+        let ifaces = hpd_dbus::ppd_shim::PpdShimInterfaces {
+            legacy: conn
                 .object_server()
                 .interface::<_, hpd_dbus::ppd_shim::PowerProfilesShim>(
                     hpd_dbus::ppd_shim::OBJECT_PATH,
                 )
-                .await?;
-            tokio::spawn(hpd_dbus::ppd_shim::run_external_override_reconciler(
-                ppd_shim_handle.clone(),
-                ppd_iface_ref,
-            ));
-            tokio::spawn(hpd_dbus::ppd_shim::run_holder_disconnect_watcher(
-                conn.clone(),
-                ppd_shim_handle,
-            ));
-        }
-        Ok(_) => {
-            warn!(
-                name = hpd_dbus::ppd_shim::BUS_NAME,
-                "PPD compat shim inactive: that name is already owned (a real \
-                 power-profiles-daemon or tuned-ppd is not masked). The KDE power applet and \
-                 `game-performance` will not see hpd. Run `hpdctl doctor --fix`."
-            );
-        }
-        Err(e) => {
-            warn!(
-                error = %e,
-                name = hpd_dbus::ppd_shim::BUS_NAME,
-                "PPD compat shim inactive: could not request its bus name"
-            );
-        }
+                .await?,
+            upower: conn
+                .object_server()
+                .interface::<_, hpd_dbus::ppd_shim::UPowerPowerProfilesShim>(
+                    hpd_dbus::ppd_shim::UPOWER_OBJECT_PATH,
+                )
+                .await?,
+        };
+        tokio::spawn(hpd_dbus::ppd_shim::run_external_override_reconciler(
+            ppd_shim_handle.clone(),
+            ifaces,
+        ));
+        tokio::spawn(hpd_dbus::ppd_shim::run_holder_disconnect_watcher(
+            conn.clone(),
+            ppd_shim_handle,
+        ));
     }
 
     // Self-check: confirm polkit knows our privileged actions. A partial

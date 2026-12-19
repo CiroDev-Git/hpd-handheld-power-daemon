@@ -37,7 +37,7 @@ enqueued.
 | `get_advisory_daemons()`              | method   | —                                            | 2.3.0  |
 | `get_telemetry()`                     | method   | —                                            | 2.8.0  |
 | `get_fan_curve_constraints()`         | method   | —                                            | 2.9.0  |
-| `get_ppd_shim_active()`               | method   | — (whether the `net.hadess.PowerProfiles` compat shim claimed its bus name) | 2.10.0 |
+| `get_ppd_shim_active()`               | method   | — (whether the PPD compat shim claimed at least one of its bus names (`net.hadess.PowerProfiles`, `org.freedesktop.UPower.PowerProfiles`)) | 2.10.0 |
 | `get_gpu_clock_constraints()`         | method   | —                                            | 2.12.0 |
 | `get_gpu_clock_range()`               | method   | —                                            | 2.12.0 |
 | `current_spl`                         | property | —                                            | —      |

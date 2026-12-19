@@ -75,6 +75,13 @@ use tracing::warn;
 ///   that whole family of TDP tooling.
 pub const RIVAL_POWER_DAEMONS: &[(&str, &str)] = &[
     ("power-profiles-daemon", "net.hadess.PowerProfiles"),
+    // PPD >= 0.30 also (or only) owns the UPower-namespaced name; same
+    // friendly name so `doctor --fix` masks the same unit and a PPD owning
+    // both is reported once (see `dedup_preserving_order`).
+    (
+        "power-profiles-daemon",
+        "org.freedesktop.UPower.PowerProfiles",
+    ),
     ("steamos-manager", "com.steampowered.SteamOSManager1"),
     ("tuned", "com.redhat.tuned"),
     ("powerstation", "org.shadowblip.PowerStation"),
@@ -152,7 +159,16 @@ pub const ADVISORY_UNITS: &[(&str, &str)] = &[("auto-cpufreq", "auto-cpufreq.ser
 pub async fn power_conflicts(conn: &zbus::Connection) -> Vec<String> {
     let mut found = live_owners(conn, RIVAL_POWER_DAEMONS).await;
     found.extend(active_units(conn, RIVAL_UNITS).await);
+    dedup_preserving_order(&mut found);
     found
+}
+
+/// Drop repeated friendly names, keeping first-occurrence order (a rival
+/// can be matched through several bus names or via both mechanisms).
+#[cfg(not(feature = "simulator"))]
+fn dedup_preserving_order(names: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(n.clone()));
 }
 
 /// Friendly names of every advisory daemon ([`ADVISORY_POWER_DAEMONS`] +
@@ -170,8 +186,8 @@ pub async fn advisory_daemons(conn: &zbus::Connection) -> Vec<String> {
 /// well-known D-Bus name currently has an owner **other than this
 /// connection itself**. Uses `org.freedesktop.DBus.GetNameOwner` (rather
 /// than the simpler `NameHasOwner`) specifically so that hpd's own
-/// `net.hadess.PowerProfiles` compat shim (see `crate::ppd_shim`) —
-/// which makes hpd itself the owner of that name — is never
+/// `net.hadess.PowerProfiles` / `org.freedesktop.UPower.PowerProfiles`
+/// compat shim (see `crate::ppd_shim`) — which makes hpd itself the owner of those names — is never
 /// misidentified as the real `power-profiles-daemon` rival it exists to
 /// stand in for. Neither call D-Bus-activates the service, so checking
 /// never revives a masked daemon. A failure reaching the bus daemon is
@@ -384,5 +400,35 @@ mod tests {
                 "{id} is in both the rival and advisory lists"
             );
         }
+    }
+
+    /// A real PPD / UPower-hosted PPD owns the new-style name; it is a rival
+    /// under the same friendly name (so `doctor --fix` masks the same unit)
+    /// and the two lists stay disjoint.
+    #[test]
+    fn upower_powerprofiles_name_is_a_ppd_rival() {
+        assert!(RIVAL_POWER_DAEMONS.iter().any(|(name, bus)| {
+            *name == "power-profiles-daemon" && *bus == "org.freedesktop.UPower.PowerProfiles"
+        }));
+        assert!(
+            !ADVISORY_POWER_DAEMONS
+                .iter()
+                .any(|(_, bus)| *bus == "org.freedesktop.UPower.PowerProfiles")
+        );
+    }
+
+    /// One PPD owning both names must be reported once, not twice.
+    #[cfg(not(feature = "simulator"))]
+    #[test]
+    fn dedup_keeps_first_occurrence_order() {
+        let mut v = vec![
+            "a".to_string(),
+            "b".into(),
+            "a".into(),
+            "c".into(),
+            "b".into(),
+        ];
+        dedup_preserving_order(&mut v);
+        assert_eq!(v, ["a", "b", "c"]);
     }
 }

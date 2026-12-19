@@ -543,6 +543,16 @@ Claves de `get_fan_curve_constraints`:
 > + fix de detección de conflictos para no confundir el shim con un PPD
 > rival — ver `CHANGELOG.md`). Los 4 actos de abajo describen el diseño
 > ya implementado.
+>
+> 🔧 **Actualización (post-3.3.2):** Plasma 6.8 y `powerprofilesctl`
+> reciente solo consultan `org.freedesktop.UPower.PowerProfiles`
+> (`/org/freedesktop/UPower/PowerProfiles`). El shim ahora reclama
+> también ese nombre (de forma independiente y sin `ReplaceExisting`) y
+> lo sirve con un wrapper fino sobre el mismo estado compartido (holds,
+> cookies, reconciliador, watcher de desconexión). Añade los tres
+> miembros nuevos de upstream: `ActionsInfo` (vacío), `SetActionEnabled`
+> (siempre `InvalidArgs`, hpd no tiene acciones) y `BatteryAware`
+> (`false`; `true` se rechaza).
 
 *(Prioridad subida por feedback: "todo lo que tenga que ver con
 bajarnos el rendimiento o solaparse con lo que hacemos" es prioritario.
