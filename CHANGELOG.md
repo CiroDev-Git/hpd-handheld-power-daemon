@@ -11,6 +11,12 @@ not part of the published repository.
 
 ---
 
+## [Unreleased]
+
+(Nothing yet.)
+
+---
+
 ## [3.3.2] — 2026-12-18
 
 ### Changed
