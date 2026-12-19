@@ -6,8 +6,10 @@
 > RC73XA u otro Ally). Cada punto indica el comando, qué observar y qué
 > reportar. Todo lo de las secciones 1 a 5 ya está cubierto por tests
 > unitarios con mocks; aquí se confirma el comportamiento real.
-> Compilar e instalar primero la rama (`./install.sh`) y reiniciar el
-> servicio: `sudo systemctl restart hpd`.
+> Todo se instala desde el **release publicado** (binarios construidos por
+> CI), nunca compilando en el dispositivo: descargar el tarball del release,
+> instalarlo y reiniciar el servicio: `sudo systemctl restart hpd`.
+> Lo que falte validar de una rama requiere antes cortar un release.
 
 ## 1. Límites AC/DC y `get_hardware_limits` (items 2 y 4)
 
