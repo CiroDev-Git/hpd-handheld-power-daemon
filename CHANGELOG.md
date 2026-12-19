@@ -13,6 +13,12 @@ not part of the published repository.
 
 ## [Unreleased]
 
+(Nothing yet.)
+
+---
+
+## [3.3.3] — 2026-12-18
+
 ### Fixed
 
 - **PPD compat shim now also answers on `org.freedesktop.UPower.PowerProfiles`**
