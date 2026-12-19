@@ -255,7 +255,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hpd-backend-asus"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "hpd-capabilities",
  "hpd-error",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-capabilities"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "hpd-error",
  "serde",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-cli"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "clap",
  "hpd-dbus",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-core"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "hpd-capabilities",
  "hpd-error",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-daemon"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "futures-util",
  "hpd-backend-asus",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-dbus"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "futures-util",
  "hpd-capabilities",
@@ -328,14 +328,14 @@ dependencies = [
 
 [[package]]
 name = "hpd-error"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "hpd-netlink"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "futures-util",
  "hpd-core",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "hpd-sysfs"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "hpd-error",
  "tempfile",
