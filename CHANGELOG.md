@@ -13,6 +13,18 @@ not part of the published repository.
 
 ## [Unreleased]
 
+### Fixed
+
+- **AC/DC edges re-assert the power envelope.** The asus-armoury driver keeps
+  separate PPT tables for AC and DC and switches between them on every
+  power-source change, but the reducer only wrote the envelope when it
+  differed from its own state. Seen on a ROG Xbox Ally X: after unplugging,
+  the DC table still read 17/21/26 W while `hpdctl` reported 35 W. Every
+  plug/unplug edge now re-writes the envelope (also with the AC lock off),
+  raised to the new table's SPPT/FPPT minimums so a target derived under the
+  DC floor (13 W) is not rejected on AC (14 W). Duplicate edge events stay
+  debounced no-ops.
+
 (Nothing yet.)
 
 ---
