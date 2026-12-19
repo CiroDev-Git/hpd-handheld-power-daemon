@@ -13,7 +13,24 @@ not part of the published repository.
 
 ## [Unreleased]
 
-(Nothing yet.)
+### Fixed
+
+- **PPD compat shim now also answers on `org.freedesktop.UPower.PowerProfiles`**
+  (`/org/freedesktop/UPower/PowerProfiles`), the only name Plasma 6.8's
+  powerdevil / battery applet and current `powerprofilesctl` look up — on
+  a device where only `net.hadess.PowerProfiles` was claimed the applet
+  showed "Power Profile: Not available". Both names are claimed
+  independently (best-effort, `DoNotQueue`, never stealing from a real
+  PPD) and served by one shared state: holds, cookies, the
+  external-override reconciler and the holder-disconnect watcher are
+  common, and `ProfileReleased` / `PropertiesChanged` are emitted on both
+  paths. The new interface adds upstream's three members: `ActionsInfo`
+  (always empty), `SetActionEnabled` (always `InvalidArgs`: hpd has no
+  PPD actions) and `BatteryAware` (reads `false`; setting `false` is a
+  no-op, `true` is rejected). `hpd_dbus::conflicts` treats a real PPD
+  owning the new name as a rival (reported once under the same friendly
+  name). `get_ppd_shim_active` is true when at least one name was claimed.
+  Not yet verified on-device against the real Plasma applet.
 
 ---
 

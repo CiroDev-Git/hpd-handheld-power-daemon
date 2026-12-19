@@ -398,13 +398,21 @@ only informs:**
 
 hpd masks the real `power-profiles-daemon` (above) but that orphans
 every client that only ever talks to *whoever owns the
-`net.hadess.PowerProfiles` bus name* — the KDE Plasma battery applet's
-profile selector, `powerprofilesctl`, CachyOS's `game-performance`
-launch wrapper. `hpd-daemon` claims that name itself, best-effort
+`net.hadess.PowerProfiles` bus name* (or, for Plasma 6.8 and current
+`powerprofilesctl`, `org.freedesktop.UPower.PowerProfiles`) — the KDE
+Plasma battery applet's profile selector, `powerprofilesctl`, CachyOS's
+`game-performance` launch wrapper. `hpd-daemon` claims **both** names
+itself, independently of each other, best-effort
 (`request_name_with_flags(DoNotQueue)`, deliberately **without**
 `ReplaceExisting` — a real unmasked PPD/tuned-ppd must never be stolen
 from), and `hpd_dbus::ppd_shim::PowerProfilesShim` implements the
-real-world subset of PPD's D-Bus API at `/net/hadess/PowerProfiles`.
+real-world subset of PPD's D-Bus API at `/net/hadess/PowerProfiles`;
+a thin wrapper, `UPowerPowerProfilesShim`, serves the same shared state
+(holds, cookies, reconciler, disconnect watcher) at
+`/org/freedesktop/UPower/PowerProfiles` and adds upstream's three newer
+members (`ActionsInfo` always empty, `SetActionEnabled` always
+`InvalidArgs`, `BatteryAware` fixed `false` — setting `true` is
+rejected). `ProfileReleased`/`PropertiesChanged` go out on both paths.
 Every request becomes an ordinary `Transition::SetProfile` through the
 same reducer/AC-lock/rollback as any other caller — **not** a second
 source of truth. `HoldProfile`/`ReleaseProfile` (what `game-performance`
@@ -419,7 +427,7 @@ detect a live PPD rival, it compares the name's owner against the
 connection's own unique name (`GetNameOwner`, not `NameHasOwner`) so the
 shim claiming that name is never misreported as the rival it stands in
 for. `hpdctl status`/`doctor` show "compat PPD: active/inactive"
-(`get_ppd_shim_active`). Full design (with sequence diagrams):
+(`get_ppd_shim_active`, true when at least one name was claimed). Full design (with sequence diagrams):
 `docs/dev/GAMING-ROADMAP-es.md` §4.
 
 ### Configuration

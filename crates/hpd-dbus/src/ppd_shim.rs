@@ -85,6 +85,13 @@ pub const BUS_NAME: &str = "net.hadess.PowerProfiles";
 /// Object path upstream serves its interface at; likewise hardcoded by
 /// clients.
 pub const OBJECT_PATH: &str = "/net/hadess/PowerProfiles";
+/// Newer upstream name (power-profiles-daemon >= 0.30 / Plasma 6.8): the
+/// same interface plus `SetActionEnabled`, `ActionsInfo` and
+/// `BatteryAware`. Plasma 6.8's powerdevil and battery applet reference
+/// *only* this name.
+pub const UPOWER_BUS_NAME: &str = "org.freedesktop.UPower.PowerProfiles";
+/// Object path upstream serves the newer interface at.
+pub const UPOWER_OBJECT_PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 
 /// Convert an owned `String` to an `OwnedVariant`, for the `aa{sv}`
 /// properties below. `OwnedVariant` has no direct `From<String>` (only the
@@ -241,6 +248,14 @@ pub struct PowerProfilesShim {
     shared: Shared,
 }
 
+/// `org.freedesktop.UPower.PowerProfiles` interface object: a thin wrapper
+/// over a [`PowerProfilesShim`] sharing **all** its state (holds, cookies,
+/// pre-hold snapshot, state receiver). Obtain it from
+/// [`PowerProfilesShim::upower_alias`] so both names are views of one shim.
+pub struct UPowerPowerProfilesShim {
+    inner: PowerProfilesShim,
+}
+
 /// Opaque handle to the state a [`PowerProfilesShim`] shares with its
 /// background tasks — obtained via [`PowerProfilesShim::handle`] before
 /// the interface object is moved into the `ObjectServer` (which consumes
@@ -263,6 +278,17 @@ impl PowerProfilesShim {
                 holds: Arc::new(AsyncMutex::new(Vec::new())),
                 next_cookie: Arc::new(AtomicU32::new(1)),
                 pre_hold_profile: Arc::new(AsyncMutex::new(None)),
+            },
+        }
+    }
+
+    /// A second interface object (for the `org.freedesktop.UPower.PowerProfiles`
+    /// name) sharing this shim's state.
+    pub fn upower_alias(&self) -> UPowerPowerProfilesShim {
+        UPowerPowerProfilesShim {
+            inner: PowerProfilesShim {
+                state_rx: self.state_rx.clone(),
+                shared: self.shared.clone(),
             },
         }
     }
@@ -435,6 +461,170 @@ impl PowerProfilesShim {
     }
 }
 
+impl UPowerPowerProfilesShim {
+    /// hpd implements no PPD "actions": every `SetActionEnabled` is an
+    /// unknown-action error, as upstream answers for an unknown name.
+    fn check_action(&self, action: &str) -> zbus::fdo::Result<()> {
+        Err(zbus::fdo::Error::InvalidArgs(format!(
+            "unknown action '{action}': hpd implements no power-profiles-daemon actions"
+        )))
+    }
+
+    /// `BatteryAware` is fixed at `false`; hpd has no battery-aware logic.
+    fn check_battery_aware(&self, value: bool) -> zbus::fdo::Result<()> {
+        if value {
+            Err(zbus::fdo::Error::InvalidArgs(
+                "BatteryAware is not supported by hpd".into(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[interface(name = "org.freedesktop.UPower.PowerProfiles")]
+impl UPowerPowerProfilesShim {
+    /// See [`PowerProfilesShim::hold_profile`].
+    async fn hold_profile(
+        &self,
+        profile: String,
+        reason: String,
+        application_id: String,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<u32> {
+        self.inner
+            .hold_profile(profile, reason, application_id, header)
+            .await
+    }
+
+    /// See [`PowerProfilesShim::release_profile`].
+    async fn release_profile(&self, cookie: u32) -> zbus::fdo::Result<()> {
+        self.inner.release_profile(cookie).await
+    }
+
+    /// Always an error: hpd has no actions to enable or disable.
+    async fn set_action_enabled(&self, action: String, _enabled: bool) -> zbus::fdo::Result<()> {
+        self.check_action(&action)
+    }
+
+    /// Emitted on the same terms as the legacy name's signal.
+    #[zbus(signal)]
+    pub async fn profile_released(
+        signal_emitter: &zbus::object_server::SignalEmitter<'_>,
+        cookie: u32,
+    ) -> zbus::Result<()>;
+
+    #[zbus(property)]
+    async fn active_profile(&self) -> String {
+        self.inner.active_profile().await
+    }
+
+    #[zbus(property)]
+    async fn set_active_profile(&self, value: String) -> zbus::Result<()> {
+        self.inner.set_active_profile(value).await
+    }
+
+    #[zbus(property)]
+    fn performance_inhibited(&self) -> String {
+        self.inner.performance_inhibited()
+    }
+
+    #[zbus(property)]
+    fn performance_degraded(&self) -> String {
+        self.inner.performance_degraded()
+    }
+
+    #[zbus(property)]
+    fn profiles(&self) -> Vec<HashMap<String, OwnedVariant>> {
+        self.inner.profiles()
+    }
+
+    #[zbus(property)]
+    fn actions(&self) -> Vec<String> {
+        self.inner.actions()
+    }
+
+    /// Empty: no actions exist (see `actions`).
+    #[zbus(property)]
+    fn actions_info(&self) -> Vec<HashMap<String, OwnedVariant>> {
+        Vec::new()
+    }
+
+    #[zbus(property)]
+    async fn active_profile_holds(&self) -> Vec<HashMap<String, OwnedVariant>> {
+        self.inner.active_profile_holds().await
+    }
+
+    /// Always `false`.
+    #[zbus(property)]
+    fn battery_aware(&self) -> bool {
+        false
+    }
+
+    /// Setting `false` is an accepted no-op; `true` is rejected.
+    #[zbus(property)]
+    async fn set_battery_aware(&self, value: bool) -> zbus::Result<()> {
+        self.check_battery_aware(value).map_err(zbus::Error::from)
+    }
+}
+
+/// Both interface references a background task needs to signal on.
+pub struct PpdShimInterfaces {
+    /// `net.hadess.PowerProfiles`.
+    pub legacy: InterfaceRef<PowerProfilesShim>,
+    /// `org.freedesktop.UPower.PowerProfiles`.
+    pub upower: InterfaceRef<UPowerPowerProfilesShim>,
+}
+
+impl PpdShimInterfaces {
+    async fn emit_profile_released(&self, cookie: u32) {
+        if let Err(e) =
+            PowerProfilesShim::profile_released(self.legacy.signal_emitter(), cookie).await
+        {
+            warn!(error = %e, cookie, "ppd shim: failed to emit ProfileReleased");
+        }
+        if let Err(e) =
+            UPowerPowerProfilesShim::profile_released(self.upower.signal_emitter(), cookie).await
+        {
+            warn!(error = %e, cookie, "ppd shim (upower): failed to emit ProfileReleased");
+        }
+    }
+
+    async fn emit_active_profile_changed(&self) {
+        let ctx = self.legacy.signal_emitter();
+        if let Err(e) = self.legacy.get().await.active_profile_changed(ctx).await {
+            warn!(error = %e, "ppd shim: failed to emit ActiveProfile PropertiesChanged");
+        }
+        let ctx = self.upower.signal_emitter();
+        if let Err(e) = self.upower.get().await.active_profile_changed(ctx).await {
+            warn!(error = %e, "ppd shim (upower): failed to emit ActiveProfile PropertiesChanged");
+        }
+    }
+
+    async fn emit_holds_changed(&self) {
+        let ctx = self.legacy.signal_emitter();
+        if let Err(e) = self
+            .legacy
+            .get()
+            .await
+            .active_profile_holds_changed(ctx)
+            .await
+        {
+            warn!(error = %e, "ppd shim: failed to emit ActiveProfileHolds PropertiesChanged");
+        }
+        let ctx = self.upower.signal_emitter();
+        if let Err(e) = self
+            .upower
+            .get()
+            .await
+            .active_profile_holds_changed(ctx)
+            .await
+        {
+            warn!(error = %e, "ppd shim (upower): failed to emit ActiveProfileHolds PropertiesChanged");
+        }
+    }
+}
+
 /// Background task: watches hpd's `ProfileState` for a change to
 /// `active_profile` that isn't explained by the current hold stack's own
 /// precedence (i.e. something *else* changed it — a direct
@@ -442,17 +632,19 @@ impl PowerProfilesShim {
 /// per upstream's documented contract, cancels every outstanding hold
 /// and signals `ProfileReleased` to each holder. Exits when the state
 /// channel closes (daemon shutting down).
-pub async fn run_external_override_reconciler(
-    handle: PpdShimHandle,
-    iface_ref: InterfaceRef<PowerProfilesShim>,
-) {
+pub async fn run_external_override_reconciler(handle: PpdShimHandle, ifaces: PpdShimInterfaces) {
     let mut state_rx = handle.state_rx;
+    let mut last_seen = state_rx.borrow().active_profile.clone();
     loop {
         if state_rx.changed().await.is_err() {
             debug!("ppd shim: state channel closed, stopping override reconciler");
             return;
         }
         let current = state_rx.borrow_and_update().active_profile.clone();
+        if current != last_seen {
+            last_seen = current.clone();
+            ifaces.emit_active_profile_changed().await;
+        }
         let expected = handle.shared.peek_expected().await;
         if expected.as_ref().is_none_or(|p| *p == current) {
             // No holds, or the current value already matches what the
@@ -473,12 +665,10 @@ pub async fn run_external_override_reconciler(
             new_profile = %current,
             "ppd shim: ActiveProfile changed externally, releasing all holds"
         );
-        let ctx = iface_ref.signal_emitter();
         for cookie in released {
-            if let Err(e) = PowerProfilesShim::profile_released(ctx, cookie).await {
-                warn!(error = %e, cookie, "ppd shim: failed to emit ProfileReleased");
-            }
+            ifaces.emit_profile_released(cookie).await;
         }
+        ifaces.emit_holds_changed().await;
     }
 }
 
@@ -785,5 +975,116 @@ mod tests {
         assert_eq!(shared.peek_expected().await, Some(ProfileName::Performance));
         // Peeking must not remove anything.
         assert_eq!(shared.holds.lock().await.len(), 1);
+    }
+
+    // ---- `org.freedesktop.UPower.PowerProfiles` alias -------------------
+
+    fn upower_shim() -> (
+        PowerProfilesShim,
+        UPowerPowerProfilesShim,
+        mpsc::Receiver<Transition>,
+    ) {
+        let (tx, rx) = mpsc::channel(8);
+        let (_state_tx, state_rx) = watch::channel(sample_state());
+        let legacy = PowerProfilesShim::new(tx, state_rx);
+        let upower = legacy.upower_alias();
+        (legacy, upower, rx)
+    }
+
+    #[test]
+    fn upower_names_match_upstream_constants() {
+        assert_eq!(UPOWER_BUS_NAME, "org.freedesktop.UPower.PowerProfiles");
+        assert_eq!(UPOWER_OBJECT_PATH, "/org/freedesktop/UPower/PowerProfiles");
+        assert_eq!(BUS_NAME, "net.hadess.PowerProfiles");
+        assert_eq!(OBJECT_PATH, "/net/hadess/PowerProfiles");
+    }
+
+    #[tokio::test]
+    async fn upower_active_profile_setter_rejects_unknown_names() {
+        let (_legacy, upower, mut rx) = upower_shim();
+        for bad in ["custom", "turbo", "../../etc/passwd", ""] {
+            assert!(
+                upower.set_active_profile(bad.to_string()).await.is_err(),
+                "{bad:?} must be rejected"
+            );
+        }
+        assert!(rx.try_recv().is_err(), "nothing may reach the executor");
+        upower
+            .set_active_profile("performance".to_string())
+            .await
+            .unwrap();
+        assert!(matches!(
+            rx.try_recv().ok(),
+            Some(Transition::SetProfile(ProfileName::Performance))
+        ));
+        assert_eq!(upower.active_profile().await, "balanced");
+    }
+
+    #[tokio::test]
+    async fn hold_taken_via_one_name_is_visible_via_the_other() {
+        let (legacy, upower, mut rx) = upower_shim();
+        legacy
+            .shared
+            .hold(
+                ProfileName::Performance,
+                "r".into(),
+                "app".into(),
+                holder(":1.1"),
+                ProfileName::Balanced,
+            )
+            .await;
+        rx.recv().await;
+        let holds = upower.active_profile_holds().await;
+        assert_eq!(holds.len(), 1);
+        // And the reverse direction.
+        upower
+            .inner
+            .shared
+            .hold(
+                ProfileName::PowerSaver,
+                "r2".into(),
+                "app2".into(),
+                holder(":1.2"),
+                ProfileName::Balanced,
+            )
+            .await;
+        assert_eq!(legacy.active_profile_holds().await.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn upower_read_only_properties_mirror_the_legacy_surface() {
+        let (legacy, upower, _rx) = upower_shim();
+        assert_eq!(upower.profiles().len(), legacy.profiles().len());
+        assert!(upower.actions().is_empty());
+        assert_eq!(upower.performance_degraded(), "");
+        assert_eq!(upower.performance_inhibited(), "");
+    }
+
+    #[test]
+    fn upower_actions_info_is_empty() {
+        let (_legacy, upower, _rx) = upower_shim();
+        assert!(upower.actions_info().is_empty());
+    }
+
+    #[test]
+    fn upower_battery_aware_reads_false_and_rejects_true() {
+        let (_legacy, upower, _rx) = upower_shim();
+        assert!(!upower.battery_aware());
+        assert!(upower.check_battery_aware(false).is_ok());
+        assert!(upower.check_battery_aware(true).is_err());
+    }
+
+    #[test]
+    fn upower_set_action_enabled_rejects_every_action() {
+        let (_legacy, upower, _rx) = upower_shim();
+        for action in ["trickle_charge", "", "../x"] {
+            assert!(
+                matches!(
+                    upower.check_action(action),
+                    Err(zbus::fdo::Error::InvalidArgs(_))
+                ),
+                "{action:?} must be InvalidArgs"
+            );
+        }
     }
 }

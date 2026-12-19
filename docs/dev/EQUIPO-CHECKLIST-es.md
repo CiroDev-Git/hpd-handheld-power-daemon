@@ -93,9 +93,19 @@
    cambios hechos con `hpdctl power ...`.
 4. `game-performance <juego>` (CachyOS): al lanzar sube a `performance`, al
    cerrar restaura el perfil anterior.
-5. **Propuesta (no implementada):** si el applet o `game-performance` exigen
-   `org.freedesktop.UPower.PowerProfiles` (UPower >= 1.91), reportar qué
-   nombre consultan (`busctl --system monitor 2>&1 | grep -i profiles`).
+5. **Ambos nombres:** `busctl --system list | grep -i powerprofiles` debe
+   mostrar `net.hadess.PowerProfiles` **y**
+   `org.freedesktop.UPower.PowerProfiles`, ambos con `hpd-daemon` como dueño.
+6. **Nombre nuevo, escritura inválida:** `busctl --system set-property
+   org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles
+   org.freedesktop.UPower.PowerProfiles ActiveProfile s custom` → **debe
+   fallar** (InvalidArgs); con `performance` se aplica.
+7. **Applet de Plasma 6.8:** ya no muestra "Power Profile: Not available";
+   aparece el selector de perfil y refleja cambios hechos con
+   `hpdctl power ...`.
+8. `powerprofilesctl list` / `game-performance <juego>`: funcionan contra el
+   nombre nuevo (un hold tomado por un nombre aparece en
+   `ActiveProfileHolds` del otro).
 
 ## 7. Propuesta de hardening de systemd (NO aplicada)
 
