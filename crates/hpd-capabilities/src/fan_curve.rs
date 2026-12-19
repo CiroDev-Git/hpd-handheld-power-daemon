@@ -152,13 +152,13 @@ impl FanCurve {
                 .filter(|(threshold, _)| p.temp_c >= *threshold)
                 .map(|(_, min_pwm)| *min_pwm)
                 .max();
-            if let Some(required) = required {
-                if p.pwm < required {
-                    return Err(HpdError::InvariantViolation(format!(
-                        "point {point}: {}°C requires pwm ≥ {required} (safety floor), got {}",
-                        p.temp_c, p.pwm
-                    )));
-                }
+            if let Some(required) = required
+                && p.pwm < required
+            {
+                return Err(HpdError::InvariantViolation(format!(
+                    "point {point}: {}°C requires pwm ≥ {required} (safety floor), got {}",
+                    p.temp_c, p.pwm
+                )));
             }
         }
 
@@ -382,9 +382,11 @@ mod tests {
 
     #[test]
     fn valid_custom_curve_passes_validate_against() {
-        assert!(valid_custom_curve()
-            .validate_against(&sample_constraints())
-            .is_ok());
+        assert!(
+            valid_custom_curve()
+                .validate_against(&sample_constraints())
+                .is_ok()
+        );
     }
 
     #[test]

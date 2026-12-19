@@ -261,7 +261,9 @@ pub fn reduce(
                 if state.ac_max_performance {
                     // Lock ON: snapshot the user's battery (DC) prefs so unplug
                     // can restore the full set, then force maximum performance.
-                    info!("Charger plugged: locking to maximum performance (Performance / Max / Aggressive)");
+                    info!(
+                        "Charger plugged: locking to maximum performance (Performance / Max / Aggressive)"
+                    );
                     let snapshot = DcSnapshot {
                         power_target: state.power_target.clone(),
                         active_profile: state.active_profile.clone(),
@@ -350,7 +352,9 @@ pub fn reduce(
             // we come back to the user's real battery state, not max — instead
             // of re-applying the persisted (forced-max) levers verbatim.
             if let Some(snapshot) = state.last_dc_state.clone() {
-                info!("Boot/resume on battery: restoring saved battery state (persisted levers were forced-max on AC)");
+                info!(
+                    "Boot/resume on battery: restoring saved battery state (persisted levers were forced-max on AC)"
+                );
                 let mut output = restore_dc_state(state, &snapshot);
                 output
                     .effects
@@ -1006,10 +1010,12 @@ mod tests {
         assert!(output.effects.contains(&Effect::ApplyFanCurve(aggressive)));
         // Decoupled: the platform_profile is NOT inferred from TDP.
         assert_eq!(output.new_state.active_profile, state.active_profile);
-        assert!(!output
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyPlatformProfile(_))));
+        assert!(
+            !output
+                .effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyPlatformProfile(_)))
+        );
     }
 
     #[test]
@@ -1352,18 +1358,21 @@ mod tests {
         );
         assert!(!out.new_state.fan_follows_tdp);
         // Effects push all three levers + persist.
-        assert!(out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyPowerEnvelope(_))));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(ProfileName::Performance)));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
-                FanCurvePreset::Aggressive
-            ))));
+        assert!(
+            out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyPowerEnvelope(_)))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(ProfileName::Performance))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
+                    FanCurvePreset::Aggressive
+                )))
+        );
         assert!(out.effects.contains(&Effect::PersistState));
         // Ordering: profile first — the forced-max envelope and pinned
         // curve must land AFTER the profile write, or the EC drops them
@@ -1589,15 +1598,18 @@ mod tests {
         .unwrap();
         assert_eq!(out.new_state, state);
         assert_eq!(out.effects.len(), 3);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPowerEnvelope(state.power_target.clone())));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(state.active_profile.clone())));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyChargeThreshold(state.charge_end_threshold)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPowerEnvelope(state.power_target.clone()))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(state.active_profile.clone()))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyChargeThreshold(state.charge_end_threshold))
+        );
     }
 
     #[test]
@@ -1621,15 +1633,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out.new_state, state, "SystemResumed must not mutate state");
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPowerEnvelope(state.power_target.clone())));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(state.active_profile.clone())));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyChargeThreshold(state.charge_end_threshold)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPowerEnvelope(state.power_target.clone()))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(state.active_profile.clone()))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyChargeThreshold(state.charge_end_threshold))
+        );
         assert!(out.effects.contains(&Effect::ApplyFanCurve(sel)));
         let prof = out
             .effects
@@ -2209,10 +2224,11 @@ mod tests {
             out.new_state.fan_follows_tdp, state.fan_follows_tdp,
             "SetProfile must not flip auto-cooling"
         );
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyFanCurve(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyFanCurve(_)))
+        );
     }
 
     #[test]
@@ -2233,17 +2249,19 @@ mod tests {
             Some(FanCurveSelection::Preset(FanCurvePreset::Aggressive))
         );
         assert!(!out.new_state.fan_follows_tdp);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
-                FanCurvePreset::Aggressive
-            ))));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
+                    FanCurvePreset::Aggressive
+                )))
+        );
         // Power is decoupled: the platform profile is left untouched.
         assert_eq!(out.new_state.active_profile, ProfileName::Balanced);
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyPlatformProfile(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyPlatformProfile(_)))
+        );
     }
 
     /// An 8-point curve for `SetCustomFanCurve` tests — its exact shape
@@ -2283,18 +2301,20 @@ mod tests {
             Some(FanCurveSelection::Custom { cpu, gpu })
         );
         assert!(!out.new_state.fan_follows_tdp);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyFanCurve(FanCurveSelection::Custom {
-                cpu,
-                gpu
-            })));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyFanCurve(FanCurveSelection::Custom {
+                    cpu,
+                    gpu
+                }))
+        );
         // Power is decoupled: the platform profile is left untouched.
         assert_eq!(out.new_state.active_profile, ProfileName::Balanced);
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyPlatformProfile(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyPlatformProfile(_)))
+        );
     }
 
     #[test]
@@ -2504,9 +2524,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out.new_state.active_profile, ProfileName::PowerSaver);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(ProfileName::PowerSaver)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(ProfileName::PowerSaver))
+        );
     }
 
     #[test]
@@ -2596,9 +2617,10 @@ mod tests {
 
         assert_eq!(out.new_state.power_target, state.power_target);
         assert_eq!(out.new_state.active_profile, ProfileName::Balanced);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(ProfileName::Balanced)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(ProfileName::Balanced))
+        );
     }
 
     #[test]
@@ -2648,10 +2670,11 @@ mod tests {
         assert!(out.new_state.fan_follows_tdp);
         // Snapshot consumed; charge re-applied; persisted.
         assert!(out.new_state.last_dc_state.is_none());
-        assert!(out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyChargeThreshold(_))));
+        assert!(
+            out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyChargeThreshold(_)))
+        );
         assert!(out.effects.contains(&Effect::PersistState));
     }
 
@@ -2790,9 +2813,10 @@ mod tests {
         assert!(out.new_state.gpu_follows_tdp);
         let silent = GpuClockSelection::Preset(FanCurvePreset::Silent);
         assert_eq!(out.new_state.active_gpu_clock, Some(silent));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Silent)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Silent))
+        );
         assert!(out.effects.contains(&Effect::PersistState));
     }
 
@@ -2886,17 +2910,20 @@ mod tests {
         assert_eq!(out.new_state.active_gpu_clock, None);
         assert!(!out.new_state.gpu_follows_tdp);
 
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyPlatformProfile(ProfileName::Performance)));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyChargeThreshold(DEFAULT_CHARGE_THRESHOLD)));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
-                FanCurvePreset::Balanced
-            ))));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyPlatformProfile(ProfileName::Performance))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyChargeThreshold(DEFAULT_CHARGE_THRESHOLD))
+        );
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyFanCurve(FanCurveSelection::Preset(
+                    FanCurvePreset::Balanced
+                )))
+        );
         assert!(out.effects.contains(&Effect::ResetGpuClocks));
         assert_eq!(
             out.effects
@@ -2993,10 +3020,11 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ResetGpuClocks | Effect::ApplyGpuClockRange(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ResetGpuClocks | Effect::ApplyGpuClockRange(_)))
+        );
         assert_eq!(out.new_state.active_gpu_clock, None);
     }
 
@@ -3057,15 +3085,17 @@ mod tests {
         // GPU clock updates...
         let aggressive = GpuClockSelection::Preset(FanCurvePreset::Aggressive);
         assert_eq!(out.new_state.active_gpu_clock, Some(aggressive));
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Aggressive)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Aggressive))
+        );
         // ...but the fan curve (manual) is untouched.
         assert_eq!(out.new_state.active_fan_curve, None);
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyFanCurve(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyFanCurve(_)))
+        );
     }
 
     // ---------- CRITICAL: GPU clock opt-in guard ----------
@@ -3093,10 +3123,11 @@ mod tests {
             "plugging in AC must never auto-opt a user into managed GPU clocks"
         );
         assert!(!out.new_state.gpu_follows_tdp);
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyGpuClockRange(_) | Effect::ResetGpuClocks)));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyGpuClockRange(_) | Effect::ResetGpuClocks))
+        );
     }
 
     #[test]
@@ -3116,9 +3147,10 @@ mod tests {
         let aggressive = GpuClockSelection::Preset(FanCurvePreset::Aggressive);
         assert_eq!(out.new_state.active_gpu_clock, Some(aggressive));
         assert!(!out.new_state.gpu_follows_tdp, "pinned, not following");
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Aggressive)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Aggressive))
+        );
         // DC snapshot must capture the pre-plug GPU-clock state verbatim.
         assert_eq!(
             out.new_state
@@ -3166,9 +3198,10 @@ mod tests {
 
         assert_eq!(out.new_state.active_gpu_clock, Some(gpu_selection));
         assert!(!out.new_state.gpu_follows_tdp);
-        assert!(out
-            .effects
-            .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Balanced)));
+        assert!(
+            out.effects
+                .contains(&Effect::ApplyGpuClockRange(FanCurvePreset::Balanced))
+        );
     }
 
     #[test]
@@ -3206,10 +3239,11 @@ mod tests {
 
         assert_eq!(out.new_state.active_gpu_clock, None);
         assert!(out.effects.contains(&Effect::ResetGpuClocks));
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyGpuClockRange(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyGpuClockRange(_)))
+        );
     }
 
     #[test]
@@ -3222,10 +3256,11 @@ mod tests {
             &setup_config(),
         )
         .unwrap();
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyGpuClockRange(_) | Effect::ResetGpuClocks)));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyGpuClockRange(_) | Effect::ResetGpuClocks))
+        );
     }
 
     #[test]
@@ -3287,10 +3322,11 @@ mod tests {
         .unwrap();
 
         assert!(out.effects.contains(&Effect::ResetGpuClocks));
-        assert!(!out
-            .effects
-            .iter()
-            .any(|e| matches!(e, Effect::ApplyGpuClockRange(_))));
+        assert!(
+            !out.effects
+                .iter()
+                .any(|e| matches!(e, Effect::ApplyGpuClockRange(_)))
+        );
         assert_eq!(out.new_state.active_gpu_clock, None);
     }
 

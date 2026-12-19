@@ -17,9 +17,9 @@
 //! condition to recover from.
 #![allow(clippy::expect_used)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hpd_error::{BackendError, HpdError};
 
@@ -107,10 +107,10 @@ fn fail(what: &'static str) -> HpdError {
 
 impl PowerEnvelope for MockBackend {
     fn get_limits(&self) -> Result<PowerEnvelopeLimits, HpdError> {
-        if self.ac_connected.load(Ordering::SeqCst) {
-            if let Some(ac) = &self.ac_limits {
-                return Ok(ac.clone());
-            }
+        if self.ac_connected.load(Ordering::SeqCst)
+            && let Some(ac) = &self.ac_limits
+        {
+            return Ok(ac.clone());
         }
         Ok(self.limits.clone())
     }

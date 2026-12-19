@@ -408,7 +408,10 @@ async fn main() {
     let proxy = match PowerDaemonProxy::new(&connection).await {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("Fatal error: Daemon hpd not found. Is it running (systemctl status hpd)?\nDetail: {}", e);
+            eprintln!(
+                "Fatal error: Daemon hpd not found. Is it running (systemctl status hpd)?\nDetail: {}",
+                e
+            );
             process::exit(1);
         }
     };
@@ -733,14 +736,14 @@ fn fmt_opt_telemetry(value: Option<u32>, unit: &str) -> String {
 }
 
 fn telemetry_u32(
-    map: &std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+    map: &std::collections::HashMap<String, zbus::OwnedVariant>,
     key: &str,
 ) -> Option<u32> {
     map.get(key).and_then(|v| u32::try_from(v).ok())
 }
 
 fn telemetry_str<'a>(
-    map: &'a std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
+    map: &'a std::collections::HashMap<String, zbus::OwnedVariant>,
     key: &str,
 ) -> Option<&'a str> {
     map.get(key).and_then(|v| <&str>::try_from(v).ok())

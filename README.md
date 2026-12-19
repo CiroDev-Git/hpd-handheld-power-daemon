@@ -81,7 +81,7 @@ There are two AUR packages:
 
 ### Other distros / building from source
 
-Requires Rust ≥ 1.85 (the workspace MSRV), a Linux host with
+Requires Rust ≥ 1.89 (the workspace MSRV), a Linux host with
 `systemd`, `dbus`, and `polkit`. Tested on recent Fedora and Debian
 families.
 

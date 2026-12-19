@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::collections::HashMap;
+use zbus::OwnedVariant;
 use zbus::proxy;
-use zbus::zvariant::OwnedValue;
 
 #[proxy(
     interface = "dev.cirodev.hpd.PowerDaemon1",
@@ -56,7 +56,7 @@ pub(crate) trait PowerDaemon {
     /// `points`, `temp_min_c`/`temp_max_c`, `pwm_min`/`pwm_max`,
     /// `safety_floor` (`(temp_threshold_c, min_pwm)` pairs). Empty map on
     /// a device with no programmable fan curve, or an older daemon.
-    fn get_fan_curve_constraints(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
+    fn get_fan_curve_constraints(&self) -> zbus::Result<HashMap<String, OwnedVariant>>;
 
     /// Toggle the "lock to maximum performance on AC" preference.
     async fn set_ac_max_performance(&self, enabled: bool) -> zbus::Result<()>;
@@ -82,7 +82,7 @@ pub(crate) trait PowerDaemon {
     /// health/cycles, CPU/GPU frequency, GPU load, VRAM. A key is present
     /// only when the hardware exposes that reading. Errors against an
     /// older daemon — callers degrade to what `get_thermal_status` covers.
-    fn get_telemetry(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
+    fn get_telemetry(&self) -> zbus::Result<HashMap<String, OwnedVariant>>;
 
     /// The 8 `(temp_c, pwm)` points of the active CPU and GPU fan
     /// curves: `(cpu_points, gpu_points)`, each a list of `(temp_c, pwm)`. Empty when no curve is
@@ -137,7 +137,7 @@ pub(crate) trait PowerDaemon {
     /// `enable_gpu_auto_follow`'s curated tiers resolve within. Empty
     /// map when the device has no programmable GPU clock range, or the
     /// live read failed.
-    fn get_gpu_clock_constraints(&self) -> zbus::Result<HashMap<String, OwnedValue>>;
+    fn get_gpu_clock_constraints(&self) -> zbus::Result<HashMap<String, OwnedVariant>>;
 
     /// The GPU clock range `(min_mhz, max_mhz)` currently committed to
     /// hardware. `(0, 0)` when the device has no programmable range or

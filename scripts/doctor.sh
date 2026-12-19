@@ -26,7 +26,7 @@
 
 set -uo pipefail
 
-MSRV="1.85.0"
+MSRV="1.89.0"
 
 QUIET=0
 STRICT=0

@@ -32,13 +32,13 @@ pub fn validate_power_envelope(
         )));
     }
 
-    if let Some(fppt) = target.fppt {
-        if fppt.0 < target.sppt.0 {
-            return Err(HpdError::InvariantViolation(format!(
-                "FPPT ({}mW) must be >= SPPT ({}mW)",
-                fppt.0, target.sppt.0
-            )));
-        }
+    if let Some(fppt) = target.fppt
+        && fppt.0 < target.sppt.0
+    {
+        return Err(HpdError::InvariantViolation(format!(
+            "FPPT ({}mW) must be >= SPPT ({}mW)",
+            fppt.0, target.sppt.0
+        )));
     }
 
     if target.spl.0 < device_limits.spl_min.0 || target.spl.0 > device_limits.spl_max.0 {
@@ -55,13 +55,13 @@ pub fn validate_power_envelope(
         )));
     }
 
-    if let Some(fppt) = target.fppt {
-        if fppt.0 < device_limits.fppt_min.0 || fppt.0 > device_limits.fppt_max.0 {
-            return Err(HpdError::InvariantViolation(format!(
-                "FPPT ({}mW) out of hardware range ({}-{}mW)",
-                fppt.0, device_limits.fppt_min.0, device_limits.fppt_max.0
-            )));
-        }
+    if let Some(fppt) = target.fppt
+        && (fppt.0 < device_limits.fppt_min.0 || fppt.0 > device_limits.fppt_max.0)
+    {
+        return Err(HpdError::InvariantViolation(format!(
+            "FPPT ({}mW) out of hardware range ({}-{}mW)",
+            fppt.0, device_limits.fppt_min.0, device_limits.fppt_max.0
+        )));
     }
 
     Ok(())

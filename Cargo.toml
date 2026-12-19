@@ -28,22 +28,21 @@ members = [
 # stay in one place. Bumping a release becomes a single edit here.
 [workspace.package]
 version      = "3.3.1"
-edition      = "2021"
+edition      = "2024"
 license      = "GPL-3.0-or-later"
 authors      = ["Cristian Ciro <cristian_ciro@outlook.es>"]
 repository   = "https://github.com/CiroDev-Git/hpd-handheld-power-daemon"
 homepage     = "https://github.com/CiroDev-Git/hpd-handheld-power-daemon"
 # Minimum supported Rust version. Bumping this requires updating the
 # matching pin in `rust-toolchain.toml` so contributors and CI stay
-# in lockstep. 1.85 was chosen because it covers the
-# [workspace.lints] floor (Rust 1.74), allows modern syntax, and is
-# old enough that every reasonable distro's packaged toolchain
-# meets it.
-rust-version = "1.85"
+# in lockstep. 1.89 is the minimum Rust that zbus 6 declares
+# (zbus 6 replaced the unmaintained zvariant/zbus_names 5.x crates);
+# it also covers edition 2024 and let-chains (stable since 1.88).
+rust-version = "1.89"
 
 [workspace.dependencies]
 # Error handling (rule: zero unwrap, explicit errors).
-thiserror = "1.0"
+thiserror = "2"
 
 # Logging — tracing core + the subscriber the daemon installs at startup.
 tracing            = "0.1"
@@ -53,13 +52,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # specific minor because the executor's MSRV depends on it. tokio-udev
 # is only pulled in by hpd-netlink under cfg(target_os = "linux").
 tokio        = { version = "1.36", features = ["full"] }
-zbus         = { version = "5", default-features = false, features = ["tokio"] }
+zbus         = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
 tokio-udev   = "0.10"
 futures-util = "0.3"
 
 # Parsing & serialization.
 serde = { version = "1.0", features = ["derive"] }
-toml  = "0.8"
+toml  = "1"
 
 # CLI argument parsing — only consumed by hpd-cli.
 clap = { version = "4.4", features = ["derive"] }

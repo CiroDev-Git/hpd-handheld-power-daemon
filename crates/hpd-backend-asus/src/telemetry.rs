@@ -360,10 +360,10 @@ impl<S: SysfsIo> SystemTelemetry for AsusTelemetryBackend<S> {
             .cpu_sampler
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(prev) = &sampler.prev {
-            if now.duration_since(prev.at) < self.cpu_sample_interval {
-                return Ok(sampler.last_pct);
-            }
+        if let Some(prev) = &sampler.prev
+            && now.duration_since(prev.at) < self.cpu_sample_interval
+        {
+            return Ok(sampler.last_pct);
         }
 
         if !self.sysfs.exists(PROC_STAT_PATH) {
@@ -391,11 +391,11 @@ impl<S: SysfsIo> SystemTelemetry for AsusTelemetryBackend<S> {
             return Ok(None);
         }
         let idle = fields[3] + fields.get(4).copied().unwrap_or(0); // idle + iowait
-                                                                    // Sum only user..steal (indices 0-7) — NOT guest/guest_nice
-                                                                    // (8-9): since Linux 2.6.24 those are already included in
-                                                                    // user/nice, so summing them too would double-count. A no-op on
-                                                                    // bare metal with no KVM guests (guest=0), but the correct
-                                                                    // formula regardless.
+        // Sum only user..steal (indices 0-7) — NOT guest/guest_nice
+        // (8-9): since Linux 2.6.24 those are already included in
+        // user/nice, so summing them too would double-count. A no-op on
+        // bare metal with no KVM guests (guest=0), but the correct
+        // formula regardless.
         let total: u64 = fields.iter().take(8).sum();
         let busy = total.saturating_sub(idle);
 

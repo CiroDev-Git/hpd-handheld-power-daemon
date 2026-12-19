@@ -63,9 +63,9 @@ use hpd_sysfs::RealSysfs;
 use crate::config::DaemonConfig;
 
 #[cfg(feature = "vendor-asus")]
-use hpd_backend_asus::detect::matches_asus_handheld;
-#[cfg(feature = "vendor-asus")]
 use hpd_backend_asus::AsusBackend;
+#[cfg(feature = "vendor-asus")]
+use hpd_backend_asus::detect::matches_asus_handheld;
 
 /// One-screen help shown by `hpd-daemon --help`. The daemon is normally
 /// started by systemd, not by hand; this exists so a user who runs it
@@ -224,20 +224,20 @@ async fn run_real_main() -> Result<(), Box<dyn std::error::Error>> {
             mock.create_file("sys/class/hwmon/hwmon5/name", "amdgpu");
             mock.create_file("sys/class/hwmon/hwmon5/temp1_input", "54000");
             mock.create_file("sys/class/hwmon/hwmon5/power1_input", "16088000"); // 16.1 W
-                                                                                 // GPU clock range (OverDrive) — matches the real ROG Xbox Ally X
-                                                                                 // capture (`OD_RANGE: SCLK 600Mhz-2900Mhz`). Lets `hpdctl gpu
-                                                                                 // limits`/`get`/`reset` work against the simulator instead of
-                                                                                 // failing with "Sysfs path not found". `gpu auto`
-                                                                                 // still fails here: `pp_od_clk_voltage` is a command file on
-                                                                                 // real hardware (writing `s 0 <min>`/`s 1 <max>`/`c` makes the
-                                                                                 // *driver* update its own OD_SCLK/OD_RANGE report on the next
-                                                                                 // read), but `MockSysfs` is a flat store — the commit write
-                                                                                 // literally overwrites the file with `"c"`, so the mandatory
-                                                                                 // read-back-and-verify in `hpd-backend-asus/src/gpu_clock.rs`
-                                                                                 // fails. Modeling that stateful parse is what
-                                                                                 // `hpd-backend-asus`'s own unit tests do with their local
-                                                                                 // `simulate_committed` test helper; wiring the same behaviour
-                                                                                 // into this shared `MockSysfs` is future work, not done here.
+            // GPU clock range (OverDrive) — matches the real ROG Xbox Ally X
+            // capture (`OD_RANGE: SCLK 600Mhz-2900Mhz`). Lets `hpdctl gpu
+            // limits`/`get`/`reset` work against the simulator instead of
+            // failing with "Sysfs path not found". `gpu auto`
+            // still fails here: `pp_od_clk_voltage` is a command file on
+            // real hardware (writing `s 0 <min>`/`s 1 <max>`/`c` makes the
+            // *driver* update its own OD_SCLK/OD_RANGE report on the next
+            // read), but `MockSysfs` is a flat store — the commit write
+            // literally overwrites the file with `"c"`, so the mandatory
+            // read-back-and-verify in `hpd-backend-asus/src/gpu_clock.rs`
+            // fails. Modeling that stateful parse is what
+            // `hpd-backend-asus`'s own unit tests do with their local
+            // `simulate_committed` test helper; wiring the same behaviour
+            // into this shared `MockSysfs` is future work, not done here.
             mock.create_file(
                 "sys/class/hwmon/hwmon5/device/power_dpm_force_performance_level",
                 "auto",
@@ -470,7 +470,7 @@ where
 
     info!("Starting hardware event monitors...");
     let tx_netlink = tx.clone(); // Give to monitor their own remote control
-                                 // 1. Use a native OS thread so the netlink monitor never blocks the main pool.
+    // 1. Use a native OS thread so the netlink monitor never blocks the main pool.
     std::thread::spawn(move || {
         // 2. Single-thread async runtime pinned to this thread. Construction
         //    can only fail under pathological system state (no fds, no
@@ -566,16 +566,16 @@ where
 
     let conn_builder = if use_session_bus {
         info!("Using Session Bus (Simulator Mode)");
-        zbus::connection::Builder::session()?
+        zbus::connection::Builder::session()
     } else {
         info!("Using System Bus (Production Mode)");
-        zbus::connection::Builder::system()?
+        zbus::connection::Builder::system()
     };
 
     let conn = conn_builder
-        .name(DBUS_BUS_NAME)?
-        .serve_at(DBUS_OBJECT_PATH, dbus_interface)?
-        .serve_at(hpd_dbus::ppd_shim::OBJECT_PATH, ppd_shim)?
+        .name(DBUS_BUS_NAME)
+        .serve_at(DBUS_OBJECT_PATH, dbus_interface)
+        .serve_at(hpd_dbus::ppd_shim::OBJECT_PATH, ppd_shim)
         .build()
         .await?;
 
@@ -605,7 +605,7 @@ where
     match conn
         .request_name_with_flags(
             hpd_dbus::ppd_shim::BUS_NAME,
-            zbus::fdo::RequestNameFlags::DoNotQueue.into(),
+            zbus::fdo::RequestNameFlags::DO_NOT_QUEUE,
         )
         .await
     {
@@ -769,20 +769,20 @@ async fn spawn_properties_changed_emitter(
         let ctx = iface_ref.signal_emitter();
         let iface = iface_ref.get().await;
 
-        if new.power_target.spl != last.power_target.spl {
-            if let Err(e) = iface.current_spl_changed(ctx).await {
-                error!(error = %e, "Failed to emit current_spl PropertiesChanged");
-            }
+        if new.power_target.spl != last.power_target.spl
+            && let Err(e) = iface.current_spl_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit current_spl PropertiesChanged");
         }
-        if new.active_profile != last.active_profile {
-            if let Err(e) = iface.active_profile_changed(ctx).await {
-                error!(error = %e, "Failed to emit active_profile PropertiesChanged");
-            }
+        if new.active_profile != last.active_profile
+            && let Err(e) = iface.active_profile_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit active_profile PropertiesChanged");
         }
-        if new.charge_end_threshold != last.charge_end_threshold {
-            if let Err(e) = iface.charge_end_threshold_changed(ctx).await {
-                error!(error = %e, "Failed to emit charge_end_threshold PropertiesChanged");
-            }
+        if new.charge_end_threshold != last.charge_end_threshold
+            && let Err(e) = iface.charge_end_threshold_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit charge_end_threshold PropertiesChanged");
         }
         if new.fan_follows_tdp != last.fan_follows_tdp {
             // The D-Bus property name is `auto_cooling`; the internal
@@ -793,25 +793,25 @@ async fn spawn_properties_changed_emitter(
                 error!(error = %e, "Failed to emit auto_cooling PropertiesChanged");
             }
         }
-        if new.active_fan_curve != last.active_fan_curve {
-            if let Err(e) = iface.fan_curve_changed(ctx).await {
-                error!(error = %e, "Failed to emit fan_curve PropertiesChanged");
-            }
+        if new.active_fan_curve != last.active_fan_curve
+            && let Err(e) = iface.fan_curve_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit fan_curve PropertiesChanged");
         }
-        if new.active_gpu_clock != last.active_gpu_clock {
-            if let Err(e) = iface.gpu_clock_range_changed(ctx).await {
-                error!(error = %e, "Failed to emit gpu_clock_range PropertiesChanged");
-            }
+        if new.active_gpu_clock != last.active_gpu_clock
+            && let Err(e) = iface.gpu_clock_range_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit gpu_clock_range PropertiesChanged");
         }
-        if new.gpu_follows_tdp != last.gpu_follows_tdp {
-            if let Err(e) = iface.gpu_follows_tdp_changed(ctx).await {
-                error!(error = %e, "Failed to emit gpu_follows_tdp PropertiesChanged");
-            }
+        if new.gpu_follows_tdp != last.gpu_follows_tdp
+            && let Err(e) = iface.gpu_follows_tdp_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit gpu_follows_tdp PropertiesChanged");
         }
-        if new.is_ac_connected != last.is_ac_connected {
-            if let Err(e) = iface.ac_connected_changed(ctx).await {
-                error!(error = %e, "Failed to emit ac_connected PropertiesChanged");
-            }
+        if new.is_ac_connected != last.is_ac_connected
+            && let Err(e) = iface.ac_connected_changed(ctx).await
+        {
+            error!(error = %e, "Failed to emit ac_connected PropertiesChanged");
         }
         if new.ac_locked != last.ac_locked {
             // Drives the plugin's "locked to max performance on AC" state so

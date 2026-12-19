@@ -38,7 +38,7 @@ state-machine work doesn't need them.
 
 | Tool                | Why                                                          | Install                                            |
 |---------------------|--------------------------------------------------------------|----------------------------------------------------|
-| `rustup`            | Toolchain manager. Project pins `1.85` via `rust-toolchain.toml`. | <https://rustup.rs>                            |
+| `rustup`            | Toolchain manager. Project pins `1.89` via `rust-toolchain.toml`. | <https://rustup.rs>                            |
 | Xcode CLT           | Linker, `cc`, `ar`. Required by every Rust build on macOS.   | `xcode-select --install`                           |
 | Homebrew            | Convenient channel for `dbus`.                                | <https://brew.sh>                                  |
 | `dbus`              | Daemon talks to the **session bus** in simulator mode.        | `brew install dbus`                                |
@@ -50,12 +50,12 @@ on `cfg(target_os = "linux")`.
 
 ### Toolchain pin
 
-`rust-toolchain.toml` pins the project to `1.85`. When you `cd` into
+`rust-toolchain.toml` pins the project to `1.89`. When you `cd` into
 the repo `rustup` installs that channel automatically. CI uses the
 same pin.
 
 ```bash
-rustup show          # confirms 1.85 active
+rustup show          # confirms 1.89 active
 cargo --version
 ```
 
